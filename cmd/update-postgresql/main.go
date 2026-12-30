@@ -305,7 +305,8 @@ func (u *updater) readProposal(
 	}
 	for _, proposed := range p.pins.libraries {
 		releases := libraries[proposed.name]
-		if _, exists := releases[proposed.tag]; !exists {
+		// Without a file there is no checksum to compare, and it is not wanted.
+		if releases[proposed.tag].sha256 == "" {
 			continue
 		}
 		if err := releases.check("the branch "+branchName, proposed); err != nil {
@@ -420,7 +421,7 @@ func closingReasons(
 		switch {
 		case waiting[old.name].IsZero() && !digestFormat.MatchString(latest.sha256):
 			reasons = append(reasons, fmt.Sprintf(
-				"%s replaces %s, and it has no source file.", latest, old.version()))
+				"%s has no source file with a checksum.", latest))
 		case waiting[old.name].IsZero():
 			reasons = append(reasons, fmt.Sprintf(
 				"%s is not published any more, or `main` has a newer one.", old))

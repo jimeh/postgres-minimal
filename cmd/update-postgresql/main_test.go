@@ -501,15 +501,26 @@ func TestNewLibrary(t *testing.T) {
 			w.expectLibraries("openssl-3.5.2", "v1.6.0")
 		})
 	}
+	loseFile := func(w *world, index int) {
+		w.changeGitHub(func(state *gitHub) {
+			release := &state.Releases["example/openssl"][index]
+			release.Assets = release.Assets[:1]
+		})
+	}
 	t.Run("is superseded by a version without a file", func(t *testing.T) {
 		w := proposed(t)
 		w.release(openSSL, "openssl-3.5.11", "2027-02-11T12:00:00Z")
-		w.changeGitHub(func(state *gitHub) {
-			release := &state.Releases["example/openssl"][2]
-			release.Assets = release.Assets[:1]
-		})
+		loseFile(w, 2)
 		w.failsWith("OpenSSL 3.5.11 has no source file")
-		w.expectClosed("OpenSSL 3.5.11 replaces 3.5.10, and it has no source file")
+		w.expectClosed("OpenSSL 3.5.11 has no source file with a checksum")
+	})
+	t.Run("loses its file", func(t *testing.T) {
+		w := proposed(t)
+		loseFile(w, 1)
+		w.release("zstd", "v1.6.1", "2027-02-10T12:00:00Z")
+		w.failsWith("OpenSSL 3.5.10 has no source file")
+		w.expectPull("fix: update zstd to 1.6.1")
+		w.expectLibraries("openssl-3.5.1", "v1.6.1")
 	})
 	t.Run("pinned version is missing", func(t *testing.T) {
 		w := newWorld(t)
