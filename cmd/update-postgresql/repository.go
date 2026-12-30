@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -96,10 +95,6 @@ type repository struct {
 	bot string
 	// main and branch are commits. branch is empty if it does not exist.
 	main, branch string
-}
-
-func (r *repository) email() string {
-	return r.bot + "@users.noreply.github.com"
 }
 
 func (r *repository) git(args ...string) (string, error) {
@@ -202,17 +197,19 @@ func (r *repository) merged() (pins, error) {
 }
 
 // isOurs checks that this command made every commit up to this one that main
-// lacks.
+// lacks. GitHub is the committer of what an App creates through the API.
 func (r *repository) isOurs(commit string) (bool, error) {
 	if r.bot == "" {
 		return true, nil
 	}
-	emails, err := r.git("log", "--format=%ae%n%ce", r.main+".."+commit)
+	emails, err := r.git("log", "--format=%ae %ce", r.main+".."+commit)
 	if err != nil {
 		return false, err
 	}
-	for email := range strings.FieldsSeq(emails) {
-		if email != r.email() {
+	ours := regexp.MustCompile(`^[0-9]+\+` + regexp.QuoteMeta(r.bot) +
+		`@users\.noreply\.github\.com noreply@github\.com$`)
+	for line := range strings.Lines(emails) {
+		if !ours.MatchString(strings.TrimSpace(line)) {
 			return false, nil
 		}
 	}
@@ -222,41 +219,75 @@ func (r *repository) isOurs(commit string) (bool, error) {
 // push replaces the branch with one commit on main that pins the versions. It
 // fails if somebody changed the branch after this run looked at it.
 func (r *repository) push(wanted pins, message string) error {
-	directory, err := os.MkdirTemp("", "update-postgresql-")
+	commit, err := r.createCommit(wanted.files(), message)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(directory) }()
-	env := []string{
-		"GIT_INDEX_FILE=" + filepath.Join(directory, "index"),
-		"GIT_AUTHOR_NAME=" + r.bot, "GIT_AUTHOR_EMAIL=" + r.email(),
-		"GIT_COMMITTER_NAME=" + r.bot, "GIT_COMMITTER_EMAIL=" + r.email(),
-	}
-	if _, err := run(r.dir, env, "", "git", "read-tree", r.main); err != nil {
+	// Git pushes the commit, because it can refuse to replace other work.
+	if _, err := r.git("fetch", "--quiet", "--no-tags", "origin",
+		commit); err != nil {
 		return err
 	}
-	files := wanted.files()
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		blob, err := run(r.dir, env, files[name],
-			"git", "hash-object", "-w", "--stdin")
-		if err != nil {
-			return err
-		}
-		if _, err := run(r.dir, env, "", "git", "update-index", "--cacheinfo",
-			"100644,"+blob+","+name); err != nil {
-			return err
-		}
-	}
-	tree, err := run(r.dir, env, "", "git", "write-tree")
+	created, err := r.pins(commit)
 	if err != nil {
 		return err
 	}
-	commit, err := run(r.dir, env, message,
-		"git", "commit-tree", tree, "-p", r.main)
+	ours, err := r.isOurs(commit)
 	if err != nil {
 		return err
+	}
+	if !ours || !created.equal(wanted) {
+		return fmt.Errorf("GitHub created the commit %s with another author, "+
+			"committer, or content than expected; %s stays as it was",
+			commit, branchName)
 	}
 	return r.pushBranch(commit)
+}
+
+// createCommit makes a commit on main through the API, and no branch has it yet.
+// GitHub signs it, because an App makes it and the request has no author.
+func (r *repository) createCommit(
+	files map[string]string, message string,
+) (string, error) {
+	base, err := r.git("rev-parse", r.main+"^{tree}")
+	if err != nil {
+		return "", err
+	}
+	type entry struct {
+		Path    string `json:"path"`
+		Mode    string `json:"mode"`
+		Type    string `json:"type"`
+		Content string `json:"content"`
+	}
+	var entries []entry
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		entries = append(entries, entry{name, "100644", "blob", files[name]})
+	}
+	var tree struct {
+		SHA string `json:"sha"`
+	}
+	if err := r.gh(map[string]any{"base_tree": base, "tree": entries}, &tree,
+		"--method", "POST", "repos/{owner}/{repo}/git/trees"); err != nil {
+		return "", err
+	}
+	var commit struct {
+		SHA          string `json:"sha"`
+		Verification struct {
+			Verified bool   `json:"verified"`
+			Reason   string `json:"reason"`
+		} `json:"verification"`
+	}
+	if err := r.gh(map[string]any{
+		"message": message, "tree": tree.SHA, "parents": []string{r.main},
+	}, &commit, "--method", "POST", "repos/{owner}/{repo}/git/commits"); err != nil {
+		return "", err
+	}
+	if !commit.Verification.Verified {
+		return "", fmt.Errorf("GitHub did not sign the commit %s (%s), and main "+
+			"accepts only signed commits; %s stays as it was",
+			commit.SHA, commit.Verification.Reason, branchName)
+	}
+	return commit.SHA, nil
 }
 
 func (r *repository) deleteBranch() error { return r.pushBranch("") }

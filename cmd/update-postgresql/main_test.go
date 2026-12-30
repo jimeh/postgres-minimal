@@ -67,10 +67,9 @@ func TestNewMinor(t *testing.T) {
 		"main..origin/"+branchName); count != "1" {
 		t.Errorf("the branch has %s commits", count)
 	}
-	author := w.git("log", "-1", "--format=%an <%ae> %s", "origin/"+branchName)
-	if want := bot + " <" + bot + "@users.noreply.github.com> " +
-		"fix: update PostgreSQL to 19.1"; author != want {
-		t.Errorf("commit = %q, want %q", author, want)
+	message := w.git("log", "-1", "--format=%B", "origin/"+branchName)
+	if want := "fix: update PostgreSQL to 19.1"; message != want {
+		t.Errorf("commit = %q, want %q", message, want)
 	}
 	body := w.gitHub().Pulls[0].Body
 	for _, want := range []string{
@@ -241,7 +240,9 @@ func TestLeftoverBranchIsDeleted(t *testing.T) {
 func TestContinuesAfterFailure(t *testing.T) {
 	w := newWorld(t)
 	w.publish(19, 1, "2027-02-11")
-	w.changeGitHub(func(state *gitHub) { state.Fail = "POST" })
+	w.changeGitHub(func(state *gitHub) {
+		state.Fail = "POST repos/{owner}/{repo}/pulls"
+	})
 	w.failsWith("simulated failure")
 	branch := w.branch()
 	if branch == "" {
@@ -268,7 +269,47 @@ func TestContinuesAfterFailedClosing(t *testing.T) {
 	w.expectClosed("not published any more")
 }
 
+func TestCommitIsNotRight(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change  func(*gitHub)
+		message string
+	}{
+		"not signed": {
+			func(state *gitHub) { state.Unsigned = true },
+			"GitHub did not sign the commit",
+		},
+		"another author": {
+			func(state *gitHub) { state.Author = "123+other[bot]" },
+			"with another author",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := proposed(t)
+			w.publish(19, 2, "2027-05-13")
+			w.now = at("2027-05-17T00:00:00Z")
+			w.changeGitHub(tc.change)
+			before := w.branch()
+			w.failsWith(tc.message)
+			if w.branch() != before {
+				t.Error("the branch changed")
+			}
+			w.expectPull("fix: update PostgreSQL to 19.1")
+		})
+	}
+}
+
 func TestCommitOfPerson(t *testing.T) {
+	t.Run("in place of the one of the command", func(t *testing.T) {
+		w := proposed(t)
+		w.git("fetch", "--quiet", "origin")
+		w.git("switch", "--quiet", branchName)
+		// The author is still the command.
+		w.git("commit", "--quiet", "--amend", "--message", "mine")
+		w.git("push", "--quiet", "--force", "origin", branchName)
+		w.publish(19, 2, "2027-05-13")
+		w.now = at("2027-05-17T00:00:00Z")
+		w.unchanged(func() { w.failsWith("a person changed") })
+	})
 	t.Run("right versions", func(t *testing.T) {
 		w := proposed(t)
 		w.changeBranch()

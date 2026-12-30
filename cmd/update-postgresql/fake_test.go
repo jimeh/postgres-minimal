@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -75,6 +76,10 @@ type gitHub struct {
 	// Releases has the releases of the libraries by repository.
 	Releases map[string][]fakeRelease
 	Writes   []string
+	// Unsigned makes GitHub create commits without a signature.
+	Unsigned bool
+	// Author replaces the first part of the author's email of new commits.
+	Author string
 	// Fail makes the request that contains it fail.
 	Fail string
 }
@@ -121,16 +126,28 @@ func fakeGH(args []string) (err error) {
 	if state.Fail != "" && strings.Contains(request, state.Fail) {
 		return fmt.Errorf("simulated failure of %s", request)
 	}
-	input := map[string]string{}
+	var body []byte
 	if rest, found := strings.CutSuffix(request, " --input -"); found {
 		request = rest
-		if err := json.NewDecoder(os.Stdin).Decode(&input); err != nil {
+		if body, err = io.ReadAll(os.Stdin); err != nil {
 			return err
 		}
 	}
 	request = strings.ReplaceAll(request, "repos/{owner}/{repo}/", "")
 	if strings.Contains(request, "--method") {
 		state.Writes = append(state.Writes, request)
+	}
+	switch request {
+	case "api --method POST git/trees":
+		return createTree(body)
+	case "api --method POST git/commits":
+		return createCommit(body, state)
+	}
+	input := map[string]string{}
+	if body != nil {
+		if err := json.Unmarshal(body, &input); err != nil {
+			return err
+		}
 	}
 	var number int
 	if repository, found := strings.CutSuffix(strings.TrimPrefix(
@@ -188,6 +205,77 @@ func fakeGH(args []string) (err error) {
 		return fmt.Errorf("unexpected request: %s", request)
 	}
 	return nil
+}
+
+// remote is the repository on the fake GitHub, next to the clone.
+const remote = "../remote"
+
+func createTree(body []byte) error {
+	var input struct {
+		Base string `json:"base_tree"`
+		Tree []struct{ Path, Mode, Type, Content string }
+	}
+	if err := json.Unmarshal(body, &input); err != nil {
+		return err
+	}
+	directory, err := os.MkdirTemp("", "fake-index-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(directory) }()
+	env := []string{"GIT_INDEX_FILE=" + filepath.Join(directory, "index")}
+	if _, err := run(remote, env, "", "git", "read-tree", input.Base); err != nil {
+		return err
+	}
+	for _, entry := range input.Tree {
+		if entry.Type != "blob" {
+			return fmt.Errorf("unexpected type in a tree: %+v", entry)
+		}
+		blob, err := run(remote, env, entry.Content,
+			"git", "hash-object", "-w", "--stdin")
+		if err != nil {
+			return err
+		}
+		if _, err := run(remote, env, "", "git", "update-index", "--add",
+			"--cacheinfo", entry.Mode+","+blob+","+entry.Path); err != nil {
+			return err
+		}
+	}
+	tree, err := run(remote, env, "", "git", "write-tree")
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]string{"sha": tree})
+}
+
+// createCommit signs like GitHub, which does it only without an own author.
+func createCommit(body []byte, state gitHub) error {
+	var input struct {
+		Message, Tree                string
+		Parents                      []string
+		Author, Committer, Signature any
+	}
+	if err := json.Unmarshal(body, &input); err != nil {
+		return err
+	}
+	if len(input.Parents) != 1 {
+		return fmt.Errorf("unexpected parents: %q", input.Parents)
+	}
+	author := cmp.Or(state.Author, "123+"+bot) + "@users.noreply.github.com"
+	commit, err := run(remote, []string{
+		"GIT_AUTHOR_NAME=" + bot, "GIT_AUTHOR_EMAIL=" + author,
+		"GIT_COMMITTER_NAME=GitHub", "GIT_COMMITTER_EMAIL=noreply@github.com",
+	}, input.Message, "git", "commit-tree", input.Tree, "-p", input.Parents[0])
+	if err != nil {
+		return err
+	}
+	verification := map[string]any{"verified": true, "reason": "valid"}
+	if state.Unsigned || input.Author != nil || input.Committer != nil ||
+		input.Signature != nil {
+		verification = map[string]any{"verified": false, "reason": "unsigned"}
+	}
+	return json.NewEncoder(os.Stdout).Encode(
+		map[string]any{"sha": commit, "verification": verification})
 }
 
 func scan(request, format string, number *int) bool {
@@ -251,6 +339,8 @@ func newWorld(t *testing.T) *world {
 
 	remote := filepath.Join(root, "remote")
 	w.gitIn(root, "init", "--quiet", "--bare", "--initial-branch=main", remote)
+	// GitHub allows this too.
+	w.gitIn(remote, "config", "uploadpack.allowAnySHA1InWant", "true")
 	w.gitIn(root, "clone", "--quiet", remote, w.person)
 	w.git("switch", "--quiet", "--orphan", "main")
 	w.publish(19, 0, "2026-11-19")

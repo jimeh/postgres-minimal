@@ -71,6 +71,10 @@ Every run compares it with what it should be now:
   commits of a person is different: after closing it and deleting the branch, the
   next run opens a new one.
 
+GitHub makes the commit of the branch and signs it as the App, so that rules for
+signed commits accept it. The run fails if GitHub did not sign it, and then the
+branch stays as it was.
+
 It leaves the work of people alone. If the branch has a commit from somebody
 else, or somebody else opened the pull request, it changes neither. The run fails
 if they do not propose the right versions.
