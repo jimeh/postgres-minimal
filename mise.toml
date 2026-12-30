@@ -51,7 +51,7 @@ run = "golangci-lint run"
 [tasks."lint:shell"]
 description = "Lint shell scripts"
 # shfmt finds the same scripts that it formats, also those without .sh.
-run = "shellcheck $(shfmt --find build scripts)"
+run = "shfmt --find=0 build scripts | xargs -0 shellcheck"
 
 [tasks."lint:docker"]
 description = "Lint Dockerfiles"

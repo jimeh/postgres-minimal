@@ -5,6 +5,11 @@
 
 set -euo pipefail
 
+if [[ $# -gt 1 ]]; then
+  echo "usage: $0 [NAME]" >&2
+  exit 2
+fi
+
 scripts="$(cd "$(dirname "$0")" && pwd)"
 readonly scripts
 for file in "$scripts"/*_test.sh; do
@@ -61,14 +66,16 @@ equal() {
 
 temporary="$(mktemp -d)"
 trap 'rm -rf "$temporary"' EXIT
+# A Git hook sets some of these, and they would point the tests at this
+# repository.
+# shellcheck disable=SC2046 # They are names of variables.
+unset $(git rev-parse --local-env-vars)
 export GIT_CONFIG_GLOBAL="$temporary/gitconfig" GIT_CONFIG_NOSYSTEM=1
 git config --global user.name test
 git config --global user.email test@example.com
 git config --global init.defaultBranch main
-# A Git hook sets these, and they would point the tests at this repository.
-unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
 
-# run TEST prints the result, and leaves the file "passed" if there was no error.
+# run TEST leaves its output, and the file "passed" if there was no error.
 run() {
   local directory="$temporary/$1" status
   mkdir -p "$directory/repository" "$directory/github"
@@ -90,9 +97,6 @@ run() {
   if [[ "$status" -eq 0 ]]; then
     touch "$directory/passed"
     echo "ok $1"
-  else
-    # In one piece, so that the output of other tests does not come between.
-    printf 'FAILED %s\n%s\n' "$1" "$(sed 's/^/    /' "$directory/output")"
   fi
 }
 
@@ -105,11 +109,14 @@ for index in "${!tests[@]}"; do
 done
 wait
 
-passed=0
+# Only here, so that the output of two tests does not mix.
+failed=0
 for name in "${tests[@]}"; do
-  if [[ -f "$temporary/$name/passed" ]]; then
-    passed=$((passed + 1))
+  if [[ ! -f "$temporary/$name/passed" ]]; then
+    failed=$((failed + 1))
+    echo "FAILED $name"
+    sed 's/^/    /' "$temporary/$name/output"
   fi
 done
-echo "${#tests[@]} tests, $((${#tests[@]} - passed)) failed"
-[[ "${#tests[@]}" -gt 0 && "$passed" -eq "${#tests[@]}" ]]
+echo "${#tests[@]} tests, $failed failed"
+[[ "${#tests[@]}" -gt 0 && "$failed" -eq 0 ]]
