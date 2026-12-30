@@ -28,7 +28,8 @@ This repository builds, tests, and releases small PostgreSQL servers. The
   Docker, Bash, curl, jq, gh, and coreutils.
 - Pull requests from forks run CI. Never use `pull_request_target`, and never put
   an untrusted value into a script with `${{ }}`.
-- A change of `build/libraries` needs a higher `BUILD` in every version file.
+- A change of `build/libraries` needs a new release of every major version: a higher
+  `BUILD`, or a higher `VERSION` with `BUILD=1`.
 - The update command uses only the standard library.
 - Removing an extension, a program, or a feature of the build breaks databases or
   applications that use it.

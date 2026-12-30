@@ -176,13 +176,20 @@ fi
 for backup in full incremental combined; do
   "$bin/pg_verifybackup" --quiet "$backup"
 done
-for method in gzip lz4 zstd; do
+for method in gzip:gz lz4:lz4 zstd:zst; do
+  ending="${method#*:}"
+  method="${method%:*}"
   "$bin/pg_basebackup" --pgdata "server_$method" --checkpoint fast \
     --format tar --compress "server-$method" --wal-method fetch
   "$bin/pg_basebackup" --pgdata "client_$method" --checkpoint fast \
     --format tar --compress "client-$method"
-  "$bin/pg_verifybackup" --quiet "server_$method"
-  "$bin/pg_verifybackup" --quiet "client_$method"
+  for backup in "server_$method" "client_$method"; do
+    if [[ ! -f "$backup/base.tar.$ending" ]]; then
+      echo "$backup has another compression: $(ls "$backup")" >&2
+      exit 1
+    fi
+    "$bin/pg_verifybackup" --quiet "$backup"
+  done
 done
 rm -r server_* client_*
 
@@ -194,7 +201,7 @@ from="$("$bin/psql" --tuples-only --no-align --command "$position")"
 expect postgres "UPDATE changes SET value = 1 WHERE id = 2" "UPDATE 1"
 to="$("$bin/psql" --tuples-only --no-align --command "$position")"
 expect postgres "UPDATE changes SET value = 1 WHERE id = 3" "UPDATE 1"
-timeout 60 "$bin/pg_receivewal" --directory received --no-loop --endpos "$to"
+timeout --kill-after=5 60 "$bin/pg_receivewal" --directory received --no-loop --endpos "$to"
 for file in received/*.partial; do
   mv "$file" "${file%.partial}"
 done

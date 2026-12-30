@@ -38,7 +38,8 @@ else does.
   [updates.md](updates.md). Merge it when its checks have passed.
 - To publish the same PostgreSQL version again, for example after a fix of the
   build, raise `BUILD` in its version file. A pull request with a new version of a
-  library must do this. Other changes of the build can wait for the next version.
+  library must do this in every version file that does not get a new `VERSION`.
+  Other changes of the build can wait for the next version.
 
 The release workflow runs on every push to `main`. It looks for pinned versions
 without a published release, builds and tests them again for both architectures,
