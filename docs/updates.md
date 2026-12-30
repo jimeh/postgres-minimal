@@ -1,4 +1,7 @@
-# Updates of PostgreSQL and the libraries
+# Updates
+
+The first sections describe the daily update of PostgreSQL and the libraries. The
+[tools of this repository](#tools-of-this-repository) have an update of their own.
 
 The command [cmd/update-postgresql](../cmd/update-postgresql) runs every day. It
 opens a pull request when PostgreSQL has a new minor version, or a library in the
@@ -111,13 +114,41 @@ The command opens one issue when PostgreSQL has a major version that is higher
 than all that are built here. It does so only once, also if somebody closes the
 issue. [releasing.md](releasing.md#add-a-major-version) describes how to add it.
 
+## Tools of this repository
+
+The workflow [update-tools.yml](../.github/workflows/update-tools.yml) runs on the
+first day of every month. It uses [Renovate](https://docs.renovatebot.com) and opens
+up to two pull requests, from branches that begin with `update-tools/`:
+
+- One updates `mise.lock` with new versions of the tools, such as Go and the
+  linters.
+- The other updates the versions of Mise and of Renovate itself. The version of Mise
+  is in several files, and must be the same in all of them, because an older Mise
+  cannot always read the lockfile of a newer one.
+
+Every version waits seven days. Neither pull request changes an archive, so merging
+them does not publish a release. Dependabot updates the actions and the container
+images.
+
+`mise.toml` has only the beginning of each version, such as `2` or `1.27`. The
+workflow stays within that, so nothing proposes golangci-lint 3 or Go 1.28.
+`mise outdated --bump` shows such versions. To use one, change `mise.toml` and run
+`mise lock`. CI only installs what `mise.lock` has.
+
+To update the tools now, start the workflow by hand:
+
+```bash
+gh workflow run update-tools.yml
+```
+
 ## After 60 days without activity
 
 GitHub disables scheduled workflows in a public repository after 60 days without
 activity, and sends a mail before. PostgreSQL has new minor versions about every
-three months, so this can happen. To enable the workflow again, use its page below
-"Actions" or this command:
+three months, so this can happen. To enable the workflows again, use their pages below
+"Actions" or these commands:
 
 ```bash
 gh workflow enable update-postgresql.yml
+gh workflow enable update-tools.yml
 ```

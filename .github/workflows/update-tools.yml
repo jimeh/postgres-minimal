@@ -1,0 +1,47 @@
+name: Update tools
+
+on:
+  schedule:
+    - cron: "41 5 1 * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  update:
+    # The environment below is only for main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Has the variable and the secret of the GitHub App. docs/releasing.md
+    # describes its settings.
+    environment: update-postgresql
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # CI does not run for pull requests that the default token opens.
+      - id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          # Renovate reports the age of a version as a status.
+          permission-statuses: write
+          # The version of Mise is in the workflows.
+          permission-workflows: write
+      - uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d # v48.0.2
+        env:
+          RENOVATE_REPOSITORIES: ${{ github.repository }}
+        with:
+          configurationFile: .github/renovate.config.js
+          renovate-version: 45.49.3
+          token: ${{ steps.app-token.outputs.token }}
