@@ -58,6 +58,21 @@ test_publish_old_commit() {
   equal "$(writes)" 0
 }
 
+test_publish_main_moves_during_upload() {
+  FAKE_FAULT=main-moves fails "is not the newest one of main" publish 19.0-1
+  equal "$(state '.releases[0].draft')" true
+}
+
+test_publish_failed_requests() {
+  local output
+  output="$(FAKE_UNAVAILABLE="GET git/ref/heads/main" publish 19.0-1 2>&1)" &&
+    return 1
+  equal "$output" "HTTP 503"
+  output="$(FAKE_UNAVAILABLE="GET git/ref/tags/19.0-1" publish 19.0-1 2>&1)" &&
+    return 1
+  equal "$output" "HTTP 503"
+}
+
 test_publish_incomplete_files() {
   publish 19.0-1
   pin 19 19.0 2

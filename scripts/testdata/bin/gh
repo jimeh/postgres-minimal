@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # A fake gh for the tests. $FAKE_GITHUB has its state: state.json with the
 # releases and tags, and log with the requests. main is the one of the local
-# repository. FAKE_FAULT names a fault to simulate.
+# repository. FAKE_FAULT names a fault to simulate, and
+# FAKE_UNAVAILABLE a request that fails.
 
 set -euo pipefail
 
@@ -51,6 +52,9 @@ upload() {
 echo "$*" >>"$FAKE_GITHUB/log"
 if [[ "$1 $2" == "release upload" ]]; then
 	upload "${@:3}"
+	if [[ "${FAKE_FAULT:-}" == main-moves ]]; then
+		git commit --quiet --allow-empty --message "another change"
+	fi
 	exit
 fi
 [[ "$1" == api ]]
@@ -69,6 +73,10 @@ while [[ $# -gt 0 ]]; do
 	shift
 done
 
+if [[ -n "${FAKE_UNAVAILABLE:-}" && "$method $route" == "$FAKE_UNAVAILABLE" ]]; then
+	echo "HTTP 503" >&2
+	exit 1
+fi
 case "$method $route" in
 "GET git/ref/heads/main")
 	result="$(jq --null-input --arg sha "$(git rev-parse main)" '{object: {$sha}}')"

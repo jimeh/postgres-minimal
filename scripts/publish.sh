@@ -22,10 +22,28 @@ fail() {
   exit 1
 }
 
-# An old run that starts again must not publish what main has replaced.
-if [[ "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" != "$commit" ]]; then
-  fail "the commit $commit is not the newest one of main"
-fi
+# In these checks, a variable takes the answer first, because Bash ignores a
+# failed request inside a condition.
+
+# A run must not publish what main has replaced.
+check_main() {
+  local newest
+  newest="$(gh api "$api/git/ref/heads/main" --jq .object.sha)"
+  if [[ "$newest" != "$commit" ]]; then
+    fail "the commit $commit is not the newest one of main"
+  fi
+}
+
+check_tag() {
+  local target
+  target="$(gh api "$api/git/ref/tags/$tag" --jq .object.sha)"
+  if [[ "$target" != "$commit" ]]; then
+    fail "is published, but the tag does not point at $commit. Raise BUILD in" \
+      "versions/$major.env"
+  fi
+}
+
+check_main
 pinned="$(git show "$commit:versions/$major.env")"
 if [[ "$pinned" != "VERSION=$version"$'\n'"BUILD=$build"$'\n'* ]]; then
   fail "versions/$major.env in $commit pins another version"
@@ -57,13 +75,6 @@ has_expected_assets() {
 
 releases="$(gh api --paginate --slurp "$api/releases?per_page=100" |
   jq 'add // []')"
-
-check_tag() {
-  if [[ "$(gh api "$api/git/ref/tags/$tag" --jq .object.sha)" != "$commit" ]]; then
-    fail "is published, but the tag does not point at $commit. Raise BUILD in" \
-      "versions/$major.env"
-  fi
-}
 
 existing="$(jq --arg tag "$tag" \
   '.[] | select(.tag_name == $tag and (.draft | not))' <<<"$releases")"
@@ -154,10 +165,13 @@ if ! gh api "$api/releases/$id" | has_expected_assets; then
   fail "GitHub does not have exactly the files that were built"
 fi
 
+# main can have moved during the upload.
+check_main
 jq '{draft: false, make_latest: (.latest | tostring)}' <<<"$compared" |
   gh api --method PATCH "$api/releases/$id" --input - >/dev/null
 
-if [[ "$(gh api "$api/releases/$id" --jq .immutable)" != true ]]; then
+immutable="$(gh api "$api/releases/$id" --jq .immutable)"
+if [[ "$immutable" != true ]]; then
   fail "is published, but not immutable. Enable immutable releases in the" \
     "settings of the repository"
 fi

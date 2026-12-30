@@ -57,8 +57,7 @@ gh workflow run release.yml --ref main
 ```
 
 It finds what is still missing. It uses the draft that a failed run left, and
-replaces all its files. Only a run of the newest commit of `main` publishes, so
-do not start the jobs of an older run again. Some failures need a person:
+replaces all its files. Some failures need a person:
 
 | Message                                    | What to do                                                                        |
 | ------------------------------------------ | --------------------------------------------------------------------------------- |
@@ -67,8 +66,12 @@ do not start the jobs of an older run again. Some failures need a person:
 | Published, but not immutable               | Enable immutable releases, and raise `BUILD`                                      |
 | Published, but with other files            | An earlier run published it. Raise `BUILD` if its files are wrong                 |
 | A newer version is already published       | `main` pins an older version than a release. Pin a newer one                      |
-| Not the newest commit of `main`            | Nothing to do. The run of the newest commit publishes what is missing             |
+| Not the newest commit of `main`            | The run of the newest commit publishes. Start one if there is none                |
 | The tag does not point at the commit       | Raise `BUILD`                                                                     |
+
+Only a run of the newest commit of `main` publishes, so that nothing replaced or
+fixed since then becomes a release. So a run fails if anything is merged while it
+builds, and the next run builds again.
 
 A broken release cannot be repaired in place. Publish a new build, and say in the
 notes of the old release what is wrong with it.

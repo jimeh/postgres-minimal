@@ -41,9 +41,9 @@ Every run compares it with what it should be now:
   source again, or has a newer version that is still too young. A comment says
   why.
 - If a person closed the pull request, it stays closed until another version or
-  another source is ready. Open it again to continue with it. This does not count
-  for a pull request with commits of a person: after closing it, the next run
-  opens a new one.
+  another source is ready. Open it again to continue with it. A pull request with
+  commits of a person is different: after closing it and deleting the branch, the
+  next run opens a new one.
 
 It leaves the work of people alone. If the branch has a commit from somebody
 else, or somebody else opened the pull request, it changes neither. The run fails
