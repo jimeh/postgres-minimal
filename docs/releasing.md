@@ -111,6 +111,8 @@ Releases need these settings:
      can raise `BUILD` to the same number, and the second one gives no release. CI
      fails on `main` if that happens to a library. Then raise `BUILD` again.
    - Require signed commits if you want. The commits of the daily update are signed.
+     Contributors have to sign theirs too, because unsigned commits also block a
+     squash merge.
 
 The daily update also needs a GitHub App, because CI does not run for pull requests
 that the default token of a workflow opens:

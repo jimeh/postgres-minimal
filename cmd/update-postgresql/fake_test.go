@@ -78,6 +78,8 @@ type gitHub struct {
 	Writes   []string
 	// Unsigned makes GitHub create commits without a signature.
 	Unsigned bool
+	// Loses is a file that new commits do not have.
+	Loses string
 	// Author replaces the first part of the author's email of new commits.
 	Author string
 	// Fail makes the request that contains it fail.
@@ -139,7 +141,7 @@ func fakeGH(args []string) (err error) {
 	}
 	switch request {
 	case "api --method POST git/trees":
-		return createTree(body)
+		return createTree(body, state.Loses)
 	case "api --method POST git/commits":
 		return createCommit(body, state)
 	}
@@ -210,7 +212,7 @@ func fakeGH(args []string) (err error) {
 // remote is the repository on the fake GitHub, next to the clone.
 const remote = "../remote"
 
-func createTree(body []byte) error {
+func createTree(body []byte, loses string) error {
 	var input struct {
 		Base string `json:"base_tree"`
 		Tree []struct{ Path, Mode, Type, Content string }
@@ -238,6 +240,13 @@ func createTree(body []byte) error {
 		}
 		if _, err := run(remote, env, "", "git", "update-index", "--add",
 			"--cacheinfo", entry.Mode+","+blob+","+entry.Path); err != nil {
+			return err
+		}
+	}
+	if loses != "" {
+		// Mode 0 removes a file.
+		if _, err := run(remote, env, "0 "+strings.Repeat("0", 40)+"\t"+loses,
+			"git", "update-index", "--index-info"); err != nil {
 			return err
 		}
 	}
@@ -348,6 +357,7 @@ func newWorld(t *testing.T) *world {
 	w.release(openSSL, "openssl-3.5.1", "2026-10-01T12:00:00Z")
 	w.release("zstd", "v1.6.0", "2026-10-01T12:00:00Z")
 	w.writeLibraries(w.library(openSSL, "openssl-3.5.1"), w.library("zstd", "v1.6.0"))
+	w.must(os.WriteFile(filepath.Join(w.person, "README.md"), nil, 0o600))
 	w.commit(person, w.pin(19, 0), w.pin(20, 0))
 	w.git("push", "--quiet", "origin", "main")
 	w.gitIn(root, "clone", "--quiet", remote, w.command)

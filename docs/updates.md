@@ -80,8 +80,10 @@ else, or somebody else opened the pull request, it changes neither. The run fail
 if they do not propose the right versions.
 
 The settings of the repository require a branch that is up to date with `main`.
-Use "Update branch" only right before merging. It adds a commit of a person, so the
-command does not change the branch after that.
+Use "Update branch" only right before merging, and choose "Update with merge
+commit". It adds a commit of a person, so the command does not change the branch
+after that. "Update with rebase" can remove the signature of the commit. If that
+happened, sign the commit yourself and push it to the branch.
 
 ## When a run fails
 
@@ -98,6 +100,8 @@ failures need a person:
   checksum. Other updates go on. A later version can have the file again, or ask
   the project for it.
 - A person changed the branch, and the versions there are wrong.
+- GitHub did not sign the commit, or gave it another author. Check that the workflow
+  uses the token of the App.
 - postgresql.org gives an unexpected answer, such as a release date in the
   future.
 

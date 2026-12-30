@@ -276,11 +276,19 @@ func TestCommitIsNotRight(t *testing.T) {
 	}{
 		"not signed": {
 			func(state *gitHub) { state.Unsigned = true },
-			"GitHub did not sign the commit",
+			"has no signature that GitHub can verify",
 		},
 		"another author": {
 			func(state *gitHub) { state.Author = "123+other[bot]" },
 			"with another author",
+		},
+		"another version": {
+			func(state *gitHub) { state.Loses = "versions/20.env" },
+			"content than expected",
+		},
+		"another file": {
+			func(state *gitHub) { state.Loses = "README.md" },
+			"content than expected",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

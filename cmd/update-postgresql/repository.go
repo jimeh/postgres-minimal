@@ -232,11 +232,20 @@ func (r *repository) push(wanted pins, message string) error {
 	if err != nil {
 		return err
 	}
+	changed, err := r.git("diff", "--name-only", r.main, commit)
+	if err != nil {
+		return err
+	}
+	right := created.equal(wanted)
+	for name := range strings.FieldsSeq(changed) {
+		_, expected := wanted.files()[name]
+		right = right && expected
+	}
 	ours, err := r.isOurs(commit)
 	if err != nil {
 		return err
 	}
-	if !ours || !created.equal(wanted) {
+	if !ours || !right {
 		return fmt.Errorf("GitHub created the commit %s with another author, "+
 			"committer, or content than expected; %s stays as it was",
 			commit, branchName)
@@ -283,8 +292,9 @@ func (r *repository) createCommit(
 		return "", err
 	}
 	if !commit.Verification.Verified {
-		return "", fmt.Errorf("GitHub did not sign the commit %s (%s), and main "+
-			"accepts only signed commits; %s stays as it was",
+		return "", fmt.Errorf("the commit %s has no signature that GitHub can "+
+			"verify (%s), and rules for signed commits would block it; %s stays "+
+			"as it was",
 			commit.SHA, commit.Verification.Reason, branchName)
 	}
 	return commit.SHA, nil
