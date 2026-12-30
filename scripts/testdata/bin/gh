@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# A fake gh for the tests. $FAKE_GITHUB has its state: state.json with the
+# releases and tags, and log with the requests. main is the one of the local
+# repository. FAKE_FAULT names a fault to simulate, and
+# FAKE_UNAVAILABLE a request that fails.
+
+set -euo pipefail
+
+state="$FAKE_GITHUB/state.json"
+prefix="repos/$GITHUB_REPOSITORY"
+
+change() {
+	jq "$@" "$state" >"$state.new"
+	mv "$state.new" "$state"
+}
+
+upload() {
+	local tag="$1" file size digest
+	shift
+	for file in "$@"; do
+		if [[ "$file" == --repo ]]; then
+			return
+		fi
+		size="$(stat --format=%s "$file")"
+		digest="sha256:$(sha256sum "$file" | cut -d ' ' -f 1)"
+		if [[ "${FAKE_FAULT:-}" == wrong-digest ]]; then
+			digest="sha256:0"
+		fi
+		if [[ "$(jq --arg tag "$tag" --arg name "$(basename "$file")" \
+			'[.releases[] | select(.tag_name == $tag and .draft) | .assets[]
+        | select(.name == $name)] | length' "$state")" != 0 ]]; then
+			echo "$file already exists" >&2
+			exit 1
+		fi
+		local status=uploaded
+		if [[ "${FAKE_FAULT:-}" == upload-cut-off ]]; then
+			status=starter
+		fi
+		change --arg tag "$tag" --arg name "$(basename "$file")" \
+			--argjson size "$size" --arg digest "$digest" --arg status "$status" '
+      .next += 1 | .next as $id
+      | (.releases[] | select(.tag_name == $tag and .draft) | .assets)
+        += [{id: $id, name: $name, size: $size, digest: $digest,
+          state: $status}]'
+		if [[ "$status" == starter ]]; then
+			echo "the connection was closed" >&2
+			exit 1
+		fi
+	done
+}
+
+echo "$*" >>"$FAKE_GITHUB/log"
+if [[ "$1 $2" == "release upload" ]]; then
+	upload "${@:3}"
+	if [[ "${FAKE_FAULT:-}" == main-moves ]]; then
+		git commit --quiet --allow-empty --message "another change"
+	fi
+	exit
+fi
+[[ "$1" == api ]]
+shift
+
+method=GET filter=. slurp=false input="{}" route=""
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+	--method) method="$2" && shift ;;
+	--jq) filter="$2" && shift ;;
+	--input) input="$(cat)" && shift ;;
+	--slurp) slurp=true ;;
+	--paginate) ;;
+	*) route="${1#"$prefix/"}" ;;
+	esac
+	shift
+done
+
+if [[ -n "${FAKE_UNAVAILABLE:-}" && "$method $route" == "$FAKE_UNAVAILABLE" ]]; then
+	echo "HTTP 503" >&2
+	exit 1
+fi
+case "$method $route" in
+"GET git/ref/heads/main")
+	result="$(jq --null-input --arg sha "$(git rev-parse main)" '{object: {$sha}}')"
+	;;
+"GET releases?"*)
+	# Two pages, as GitHub does with many releases.
+	result="$(jq '[.releases[:1], .releases[1:]]' "$state")"
+	[[ "$slurp" == true ]]
+	;;
+"GET git/matching-refs/tags/"*)
+	result="$(jq --arg ref "refs/tags/${route##*/}" \
+		'[.tags | to_entries[] | {ref: "refs/tags/\(.key)"}
+      | select(.ref | startswith($ref))]' "$state")"
+	;;
+"GET git/ref/tags/"*)
+	result="$(jq --arg tag "${route##*/}" \
+		'{object: {sha: .tags[$tag]}}' "$state")"
+	;;
+"GET releases/"*)
+	result="$(jq --argjson id "${route##*/}" \
+		'.releases[] | select(.id == $id)' "$state")"
+	;;
+"POST releases/generate-notes")
+	result="$(jq '{body: "Changes since \(.previous_tag_name)"}' <<<"$input")"
+	;;
+"POST releases")
+	change --argjson input "$input" '.next += 1
+    | .releases += [$input + {id: .next, immutable: false, assets: []}]'
+	result="$(jq '.releases[-1]' "$state")"
+	;;
+"PATCH releases/"*)
+	immutable=true
+	if [[ "${FAKE_FAULT:-}" == mutable ]]; then
+		immutable=false
+	fi
+	change --argjson id "${route##*/}" --argjson input "$input" \
+		--argjson immutable "$immutable" '
+    (.releases[] | select(.id == $id)) |= . + $input
+    | (.releases[] | select(.id == $id)) as $release
+    | if $release.draft then . else
+        .tags[$release.tag_name] = $release.target_commitish
+        | (.releases[] | select(.id == $id)).immutable = $immutable
+      end'
+	if [[ "${FAKE_FAULT:-}" == wrong-tag ]]; then
+		change '.tags |= map_values("0000")'
+	fi
+	result="$(jq --argjson id "${route##*/}" \
+		'.releases[] | select(.id == $id)' "$state")"
+	;;
+"DELETE releases/assets/"*)
+	change --argjson id "${route##*/}" \
+		'.releases[].assets |= map(select(.id != $id))'
+	exit
+	;;
+*)
+	echo "unexpected request: $method $route" >&2
+	exit 1
+	;;
+esac
+jq --raw-output "$filter" <<<"$result"

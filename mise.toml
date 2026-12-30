@@ -1,0 +1,79 @@
+[settings]
+lockfile = true
+
+[settings.task]
+run_auto_install = true
+
+[tools]
+"aqua:oxc-project/oxc/oxfmt" = "0"
+"github:jdx/arbitre" = "3"
+go = "1.27"
+golangci-lint = "2"
+hadolint = "2"
+lefthook = "2"
+pinact = "5"
+shellcheck = "0"
+shfmt = "3"
+zizmor = "1"
+
+[tasks.setup]
+description = "Install the tools and the Git hooks"
+run = ["mise install", "lefthook install"]
+
+[tasks.build]
+description = "Build the archive of a major version for this machine"
+usage = 'arg "[major]" default="19"'
+run = 'build/linux/build.sh "${usage_major?}"'
+
+[tasks.test]
+description = "Test the archive that the build made"
+usage = 'arg "[major]" default="19"'
+run = 'build/linux/test.sh "${usage_major?}"'
+
+[tasks."test:go"]
+description = "Test the update command"
+run = "go test ./..."
+
+[tasks."test:scripts"]
+description = "Test the scripts of CI and releases"
+run = "scripts/test.sh"
+
+[tasks.lint]
+description = "Run all linters"
+depends = ["lint:*"]
+
+[tasks."lint:go"]
+description = "Lint Go code"
+run = "golangci-lint run"
+
+[tasks."lint:shell"]
+description = "Lint shell scripts"
+run = "shellcheck build/linux/*.sh scripts/*.sh"
+
+[tasks."lint:docker"]
+description = "Lint Dockerfiles"
+run = "hadolint build/linux/Dockerfile build/linux/test.Dockerfile"
+
+[tasks."lint:workflows"]
+description = "Check GitHub Actions: syntax, security, and pinned actions"
+run = ["arbitre", "zizmor --offline .github", "pinact run --check"]
+
+[tasks."lint:versions"]
+description = "Check the format of the version files"
+run = "scripts/check-versions.sh"
+
+[tasks.format]
+description = "Format all files"
+run = ["golangci-lint fmt", "shfmt --write build scripts", "oxfmt"]
+
+[tasks."format:check"]
+description = "Check the format of all files"
+run = ["golangci-lint fmt --diff", "shfmt --diff build scripts", "oxfmt --check"]
+
+[tasks.check]
+description = "Run all linters, format checks, and tests of scripts and Go"
+depends = ["lint", "format:check", "test:go", "test:scripts"]
+
+[tasks."update:postgresql"]
+description = "Print what the daily update of PostgreSQL would do now"
+run = "go run ./cmd/update-postgresql"

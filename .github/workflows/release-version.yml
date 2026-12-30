@@ -1,0 +1,79 @@
+name: Release one version
+
+on:
+  workflow_call:
+    inputs:
+      major:
+        description: Major version of PostgreSQL
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    uses: $/.github/workflows/build.yml
+    with:
+      major: ${{ inputs.major }}
+
+  assemble:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.assemble.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: postgresql-${{ inputs.major }}-*
+          path: dist
+          merge-multiple: true
+      - id: assemble
+        env:
+          MAJOR: ${{ inputs.major }}
+        run: |
+          scripts/assemble.sh "$MAJOR" dist
+          # shellcheck source=/dev/null
+          source "versions/$MAJOR.env"
+          echo "tag=$VERSION-$BUILD" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ steps.assemble.outputs.tag }}
+          path: dist
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: assemble
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ needs.assemble.outputs.tag }}
+          path: dist
+      # GitHub offers this for private repositories only in Enterprise Cloud.
+      - if: ${{ !github.event.repository.private }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.assemble.outputs.tag }}
+        run: scripts/publish.sh "$TAG" "$GITHUB_SHA" dist
