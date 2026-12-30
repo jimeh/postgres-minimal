@@ -3,6 +3,7 @@
 # releases and tags, and log with the requests. main is the one of the local
 # repository. FAKE_FAULT names a fault to simulate, and
 # FAKE_UNAVAILABLE a request that fails.
+# shellcheck disable=SC2016 # The variables belong to jq.
 
 set -euo pipefail
 

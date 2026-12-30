@@ -114,15 +114,18 @@ Releases need these settings:
      Contributors have to sign theirs too, because unsigned commits also block a
      squash merge.
 
-The daily update also needs a GitHub App, because CI does not run for pull requests
-that the default token of a workflow opens:
+The daily update of PostgreSQL and the monthly update of the tools also need a GitHub
+App, because CI does not run for pull requests that the default token of a workflow
+opens:
 
 1. Use a GitHub App that you have, or create one. It needs read and write
-   permission for contents, issues, and pull requests. Other permissions do no
-   harm, because the workflow asks only for these.
+   permission for contents, issues, and pull requests. The update of the tools also
+   needs commit statuses and workflows. Other permissions do no harm, because the
+   workflows ask only for what they need.
 2. Install the App in this repository. It can be installed in others too, because
-   the token of the workflow is only for this one.
-3. Create the environment `update-postgresql` in the settings of the repository:
+   the tokens of the workflows are only for this one.
+3. Create the environment `update-postgresql` in the settings of the repository.
+   Both updates use it:
    - Limit it to selected branches, and add only the branch `main`. The private key
      works for every repository that has the App, so no other branch may read it.
    - Do not add required reviewers or a wait timer, or the daily run waits for

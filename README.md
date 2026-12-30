@@ -137,8 +137,8 @@ request.
 - [Contents of the archives](docs/contents.md): programs, extensions, libraries,
   and what is left out.
 - [Releases](docs/releasing.md): version numbers, and how to publish.
-- [Updates of PostgreSQL and the libraries](docs/updates.md): what the daily check
-  does.
+- [Updates](docs/updates.md): how new versions of PostgreSQL, the libraries, and the
+  tools get here.
 
 ## License
 
