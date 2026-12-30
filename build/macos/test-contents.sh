@@ -16,34 +16,33 @@ export LC_ALL=C
 # shellcheck source=build/macos/common.sh
 source "$repo/build/macos/common.sh"
 
-# The tar of macOS hides some of what is wrong, such as the files ._* with the
-# attributes of others. So this reads the headers themselves, before anything
-# unpacks the archive.
-# shellcheck disable=SC2016
-if ! headers="$(gunzip --stdout "$archive" | perl -e '
-  use strict; use warnings;
-  binmode STDIN;
-  $/ = \512;
-  my ($failed, $time) = (0);
-  while (defined(my $block = <STDIN>)) {
-    next if $block !~ /[^\0]/;
-    my ($name, $mode, $uid, $gid, $size, $mtime, $type, $user, $group, $prefix)
-      = unpack "Z100 Z8 Z8 Z8 Z12 Z12 x8 a1 x100 x8 Z32 Z32 x16 Z155", $block;
-    ($size, $mtime) = (oct $size, oct $mtime);
-    $name = "$prefix/$name" if $prefix ne "";
-    $time = $mtime if !defined $time;
-    my $right = $type eq "5" || $name =~ m{^postgresql/(bin|lib)/} ? 0755 : 0644;
-    my @wrong;
-    push @wrong, "type $type" if $type !~ /^[05]$/;
-    push @wrong, "name" if $name =~ m{(^|/)\._};
-    push @wrong, "mode $mode" if oct $mode != $right;
-    push @wrong, "owner" if oct $uid || oct $gid || "$user$group" ne "";
-    push @wrong, "time" if $mtime != $time;
-    if (@wrong) { print "$name: @wrong\n"; $failed = 1 }
-    <STDIN> for 1 .. int(($size + 511) / 512);
+# By default, the tar of macOS hides the files ._* with the attributes of others,
+# and applies them when it unpacks. This option shows them. The owner has to be
+# the number 0 without a name, and the last line has the format, which is another
+# one if the archive has extended headers.
+headers="$(tar --options '!mac-ext' -tvvzf "$archive")"
+if ! wrong="$(awk '
+  /^Archive Format: / {
+    format = $0 ~ /^Archive Format: POSIX ustar format,/
+    next
   }
-  exit $failed')"; then
-  printf 'wrong headers in the archive:\n%s\n' "$headers" >&2
+  {
+    mode = "-rw-r--r--"
+    if ($NF ~ /^postgresql\/(bin|lib)\/./) mode = "-rwxr-xr-x"
+    if ($NF ~ /\/$/) mode = "drwxr-xr-x"
+    time = $6 " " $7 " " $8
+    if (NR == 1) first = time
+    if (NF != 9 || $1 != mode || $3 " " $4 != "0 0" || time != first ||
+      $NF ~ /\/[.]_/) {
+      print
+      failed = 1
+    }
+  }
+  END {
+    if (!format) print "another format than ustar"
+    exit failed || !format
+  }' <<<"$headers")"; then
+  printf 'wrong headers in the archive:\n%s\n' "$wrong" >&2
   exit 1
 fi
 
@@ -52,9 +51,9 @@ libraries='libpq[.]5[.]dylib|lib(crypto|ssl)-postgres-minimal[.]3[.]dylib'
 # shellcheck source=build/test-contents.sh
 source "$repo/build/test-contents.sh"
 
-# The checkout with the build directory, and the person or runner that built it.
-for text in "$repo" "$HOME" "$(id -un)"; do
-  if found="$(grep -r -a -l -w -F -e "$text" .)"; then
+# The checkout with the build directory, and the home of who built it.
+for text in "$repo" "$HOME" "/Users/$(id -un)"; do
+  if found="$(grep -r -a -l -F -e "$text" .)"; then
     fail "files with the text $text: $found"
   fi
 done
@@ -63,8 +62,10 @@ if other="$(find share COPYRIGHT THIRD-PARTY-NOTICES -type f -print0 |
   fail "programs in the wrong place: $other"
 fi
 
-entitlements="$(plutil -convert xml1 -o - \
-  "$repo/build/macos/entitlements.plist")"
+entitlements="<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+<true/>
+<key>com.apple.security.cs.disable-library-validation</key>
+<true/>"
 checked=0
 for file in bin/* lib/*; do
   if ! archs="$(lipo -archs "$file" 2>/dev/null)"; then
@@ -149,8 +150,11 @@ for file in bin/* lib/*; do
     >/dev/null; then
     fail "$file does not have the hardened runtime"
   fi
-  if [[ "$(plutil -convert xml1 -o - - <<<"$granted" 2>&1)" != "$entitlements" ]]; then
-    fail "$file has other entitlements than build/macos/entitlements.plist"
+  # plutil sorts the keys.
+  granted="$(plutil -convert xml1 -o - - <<<"$granted" |
+    sed -n '/<dict>/,/<\/dict>/s/^'$'\t''//p')" || true
+  if [[ "$granted" != "$entitlements" ]]; then
+    fail "$file does not have exactly the two entitlements"
   fi
 done
 finish Mach-O "$checked"

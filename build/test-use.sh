@@ -88,16 +88,18 @@ within_a_minute() {
   program=$!
   for _ in {1..300}; do
     if ! kill -0 "$program" 2>/dev/null; then
-      break
+      wait "$program"
+      return
     fi
     sleep 0.2
   done
-  kill -KILL "$program" 2>/dev/null || true
+  kill -KILL "$program"
   wait "$program"
 }
 
 if [[ "$(uname)" == Linux ]]; then
-  system="$(ldd --version | head -n 1)"
+  system="$(ldd --version)"
+  system="${system%%$'\n'*}"
   files="$(find "$bin" "$root/lib" -type f)"
   while read -r file; do
     libraries="$(ldd "$file")"

@@ -67,13 +67,14 @@ rm "$temporary/certificate.p12"
 # Without this, codesign asks a person for the permission to use the key.
 security set-key-partition-list -S apple-tool:,apple: \
   -k "$keychain_password" "$keychain" >/dev/null
+listed="$(security list-keychains -d user)"
 keychains=("$keychain")
 while read -r name; do
   if [[ "$name" == \"*\" && "$name" != "\"$keychain\"" ]]; then
     name="${name#\"}"
     keychains+=("${name%\"}")
   fi
-done <<<"$(security list-keychains -d user)"
+done <<<"$listed"
 security list-keychains -d user -s "${keychains[@]}"
 
 # Only lists valid certificates.

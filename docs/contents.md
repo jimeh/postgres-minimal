@@ -176,7 +176,8 @@ This has these effects:
 
 - The programs ignore variables such as `DYLD_LIBRARY_PATH` and
   `DYLD_INSERT_LIBRARIES`. So they do not load the `libpq` of an application by
-  accident.
+  accident. macOS only enforces this with System Integrity Protection, which is on
+  by default.
 - A debugger cannot attach to them. To debug one, replace its signature with
   `codesign --force --sign - postgresql/bin/postgres`.
 - An application that is notarized itself can contain these files. It usually signs
@@ -255,6 +256,11 @@ Every archive must pass these tests on its own architecture:
   for arm64, and macOS 26 for x64, which is the last one for Intel. It runs in a
   sandbox without a network, without Homebrew and Xcode, and without writing outside
   of its own directory. For a release, it runs again with the signed archives.
+
+The runners of GitHub have System Integrity Protection off, so macOS does not
+enforce the hardened runtime there. CI only checks that every program asks for it.
+On a Mac with this protection, `build/macos/test.sh` also checks that `psql` ignores
+the `libpq` of another application.
 
 macOS 11 to 14 should work, but are untested.
 

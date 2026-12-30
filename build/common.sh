@@ -46,17 +46,23 @@ has_checksum() {
 
 # download URL SHA256 puts a source archive into .build/sources.
 download() {
-  local file=".build/sources/${1##*/}"
+  local file=".build/sources/${1##*/}" new
   if has_checksum "$file" "$2"; then
     return
   fi
-  curl --fail --silent --show-error --location --retry 3 \
-    --output "$file.download" "$1"
-  if ! has_checksum "$file.download" "$2"; then
+  # Another build in this checkout can download the same file now.
+  new="$(mktemp "$file.XXXXXX")"
+  if ! curl --fail --silent --show-error --location --retry 3 \
+    --output "$new" "$1"; then
+    rm "$new"
+    exit 1
+  fi
+  if ! has_checksum "$new" "$2"; then
+    rm "$new"
     echo "$1 differs from the pinned checksum" >&2
     exit 1
   fi
-  mv "$file.download" "$file"
+  mv "$new" "$file"
 }
 
 download_sources() {

@@ -51,16 +51,21 @@ in_clean_environment "$temporary/other" cc -arch "$(uname -m)" -O2 \
 
 # A test cannot add an authority to /etc/ssl/cert.pem. test-contents.sh checks
 # that OpenSSL looks there.
-port="$(perl -MIO::Socket::INET -e 'print IO::Socket::INET->new(
-  Listen => 1, LocalAddr => "127.0.0.1")->sockport')"
+port=$((20000 + RANDOM % 20000))
+while nc -z localhost "$port" 2>/dev/null; do
+  port=$((port + 1))
+done
 in_sandbox() {
   in_clean_environment "$temporary/use" \
     SSL_CERT_FILE="$temporary/tls/ca.crt" PGPORT="$port" \
     sandbox-exec -D "WRITABLE=$temporary/use" -D "BUILD=$repo/.build" \
     -f build/macos/sandbox.sb "$@"
 }
+# Nobody has the address 192.0.2.1, so only the sandbox gives this answer.
+network="$(in_sandbox nc -v -z -w 1 192.0.2.1 80 2>&1)" || true
 if in_sandbox touch "$root/file" 2>/dev/null ||
-  in_sandbox ls /Library/Developer >/dev/null 2>&1; then
+  in_sandbox ls /Library/Developer >/dev/null 2>&1 ||
+  [[ "$network" != *"Operation not permitted"* ]]; then
   echo "the sandbox does not work" >&2
   exit 1
 fi
@@ -90,5 +95,13 @@ if [[ "$status" != 42 ]]; then
   echo "the other libpq does not work for this test: $status" >&2
   exit 1
 fi
-DYLD_LIBRARY_PATH="$other" "$root/bin/psql" --version
-echo "psql does not use the libpq of another application"
+# Without System Integrity Protection, macOS does not enforce the hardened
+# runtime. The runners of GitHub do not have it. test-contents.sh checks that all
+# programs ask for this runtime.
+if [[ "$(csrutil status)" == *"status: enabled"* ]]; then
+  DYLD_LIBRARY_PATH="$other" "$root/bin/psql" --version
+  echo "psql does not use the libpq of another application"
+else
+  echo "not tested, because System Integrity Protection is off: whether psql" \
+    "uses the libpq of another application"
+fi

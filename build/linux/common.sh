@@ -4,7 +4,8 @@
 system=linux
 source build/common.sh
 
-jobs="${BUILD_JOBS:-$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN)}"
+# On macOS, Docker can have fewer processors than the machine.
+jobs="${BUILD_JOBS:-$(docker info --format '{{.NCPU}}')}"
 # Every checkout has its own images, so that builds at the same time do not use
 # those of each other. The tag has no path in it, only a checksum.
 image="$(pwd -P | checksum | cut -c 1-12)"

@@ -5,7 +5,10 @@
 
 (deny network*)
 (allow network* (local unix-socket) (remote unix-socket))
-(allow network* (local ip "localhost:*") (remote ip "localhost:*"))
+; One filter is enough to allow something, and every socket can have a local
+; address. So the local one is only for the server.
+(allow network-outbound (remote ip "localhost:*"))
+(allow network-bind network-inbound (local ip "localhost:*"))
 
 (deny file-write*)
 (allow file-write* (subpath (param "WRITABLE")) (subpath "/dev"))

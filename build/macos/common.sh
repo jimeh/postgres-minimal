@@ -19,7 +19,8 @@ in_clean_environment() {
 # sign PACKAGE IDENTITY [OPTION...] signs all libraries, and then all programs.
 # The identity - gives an ad hoc signature, which names nobody.
 sign() {
-  codesign --force --sign "$2" "${@:3}" "$1"/lib/*
+  # Bash ignores errexit when the caller handles the status.
+  codesign --force --sign "$2" "${@:3}" "$1"/lib/* || return
   codesign --force --sign "$2" "${@:3}" --options runtime \
     --entitlements "$repo/build/macos/entitlements.plist" "$1"/bin/*
 }
