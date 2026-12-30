@@ -27,11 +27,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      # The command changes rarely, so reuse it until its code or Go changes.
+      - id: command
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/update-postgresql
+          key: update-postgresql-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'mise.lock', 'cmd/update-postgresql/*.go') }}
+      - if: steps.command.outputs.cache-hit != 'true'
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           add_shims_to_path: false
           version: 2026.12.12
           install_args: go
+      - if: steps.command.outputs.cache-hit != 'true'
+        run: mise exec -- go build -o .build/update-postgresql ./cmd/update-postgresql
       # CI does not run for pull requests that the default token opens.
       - id: app-token
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
@@ -47,4 +56,4 @@ jobs:
         run: |
           # Git gets the token from gh, so that no file has it.
           gh auth setup-git
-          mise exec -- go run ./cmd/update-postgresql -apply -bot "$BOT"
+          .build/update-postgresql -apply -bot "$BOT"
