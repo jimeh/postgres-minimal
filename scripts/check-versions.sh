@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks the version files. With a commit as BASE it also checks that they only
-# changed in ways that a release can follow.
+# Checks the version files and the pinned libraries. With a commit as BASE it also
+# checks that they only changed in ways that a release can follow.
 
 set -euo pipefail
 
@@ -23,6 +23,24 @@ parse() {
   build="${BASH_REMATCH[3]}"
   checksum="${BASH_REMATCH[4]}"
 }
+
+libraries_changed=false
+file=build/libraries
+names=""
+while IFS= read -r line; do
+  number='(0|[1-9][0-9]*)'
+  format="^([a-z0-9]+) [A-Za-z0-9_-]+/[A-Za-z0-9_-]+ ([a-z0-9]+-|v)$number(\\.$number)+ [0-9a-f]{64}\$"
+  if [[ ! "$line" =~ $format ]]; then
+    fail "has an unexpected line: $line"
+  fi
+  names+="${line%% *} "
+done <"$file"
+if [[ "$names" != "openssl zlib lz4 zstd " ]]; then
+  fail "does not have exactly OpenSSL, zlib, lz4, and zstd"
+fi
+if [[ -n "$base" ]] && ! git diff --quiet "$base" -- "$file"; then
+  libraries_changed=true
+fi
 
 for file in versions/*; do
   if ! parse "$(<"$file")"; then
@@ -56,6 +74,8 @@ for file in versions/*; do
     fail "BUILD goes down"
   elif [[ "$new_build" -eq "$build" && "$new_checksum" != "$checksum" ]]; then
     fail "SHA256 changes without a new VERSION or BUILD"
+  elif [[ "$new_build" -eq "$build" && "$libraries_changed" == true ]]; then
+    fail "build/libraries changes without a new VERSION or BUILD"
   fi
 done
 

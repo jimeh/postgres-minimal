@@ -10,7 +10,10 @@ RUN dnf install -y -q --setopt=install_weak_deps=False \
     gcc-toolset-14-binutils \
     gcc-toolset-14-gcc \
     make \
+    openssl \
     perl-Data-Dumper \
+    perl-IPC-Cmd \
+    perl-Time-Piece \
     perl-interpreter \
   && dnf clean all
 

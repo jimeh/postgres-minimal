@@ -1,5 +1,6 @@
-// Command update-postgresql opens a pull request when PostgreSQL has published
-// a new minor version, and an issue when it has published a new major version.
+// Command update-postgresql opens a pull request when there is a new minor
+// version of PostgreSQL or a new version of a library in the archives, and an
+// issue when there is a new major version of PostgreSQL.
 // docs/updates.md describes the rules.
 package main
 
@@ -28,10 +29,12 @@ type updater struct {
 	out     io.Writer
 }
 
-// update is a pinned version, and the version that replaces it.
+// update is a version that is ready.
 type update struct {
-	from, to pin
-	released time.Time
+	// name is PostgreSQL or a library.
+	name, version, text string
+	// in checks if pins have this version.
+	in func(pins) bool
 }
 
 func main() {
@@ -73,7 +76,7 @@ func (u *updater) run() error {
 	if err != nil {
 		return err
 	}
-	if len(pinned) == 0 {
+	if len(pinned.postgres) == 0 {
 		return errors.New("main has no version files")
 	}
 	published, err := u.published(u.now)
@@ -84,7 +87,11 @@ func (u *updater) run() error {
 	if err != nil {
 		return err
 	}
-	proposal, err := u.readProposal(pinned, wanted, published)
+	libraries, err := u.findLibraryUpdates(pinned, &wanted, waiting)
+	if err != nil {
+		return err
+	}
+	proposal, err := u.readProposal(pinned, wanted, published, libraries)
 	if err != nil {
 		return err
 	}
@@ -115,30 +122,31 @@ func (u *updater) run() error {
 		return u.propose(proposal, wanted)
 	default:
 		return u.withdraw(proposal,
-			closingReasons(proposal.pins, pinned, published, waiting))
+			closingReasons(proposal.pins, pinned, published, libraries, waiting))
 	}
 }
 
 // findUpdates returns the versions that main should pin, and until when a
-// version that is newer, but not ready, has to wait.
+// version that is newer, but not ready, has to wait. The keys of waiting are
+// names as in update, with the major version of PostgreSQL.
 func (u *updater) findUpdates(
 	pinned pins, published map[int]release,
-) (wanted pins, waiting map[int]time.Time, err error) {
-	wanted, waiting = maps.Clone(pinned), map[int]time.Time{}
-	for _, major := range slices.Sorted(maps.Keys(pinned)) {
-		current := pinned[major]
+) (wanted pins, waiting map[string]time.Time, err error) {
+	wanted, waiting = pinned.clone(), map[string]time.Time{}
+	for _, major := range slices.Sorted(maps.Keys(pinned.postgres)) {
+		current := pinned.postgres[major]
 		latest, ok := published[major]
 		if !ok {
-			return nil, nil, fmt.Errorf(
+			return pins{}, nil, fmt.Errorf(
 				"postgresql.org does not list PostgreSQL %d", major)
 		}
 		if current.minor > latest.minor {
-			return nil, nil, fmt.Errorf("main pins PostgreSQL %s, but the "+
+			return pins{}, nil, fmt.Errorf("main pins PostgreSQL %s, but the "+
 				"published version is %s; a person has to look",
 				current.version(), latest.version())
 		}
 		if err := u.checkPin("main", current); err != nil {
-			return nil, nil, err
+			return pins{}, nil, err
 		}
 		if current.minor == latest.minor {
 			u.printf("PostgreSQL %s is the latest version of %d",
@@ -151,7 +159,7 @@ func (u *updater) findUpdates(
 		if !ready.After(u.now) {
 			source, err := u.download(latest.pin)
 			if err != nil {
-				return nil, nil, err
+				return pins{}, nil, err
 			}
 			// A replaced file waits again.
 			if again := source.modified.Add(u.minAge); again.After(ready) {
@@ -162,17 +170,79 @@ func (u *updater) findUpdates(
 		if ready.After(u.now) {
 			u.printf("PostgreSQL %s waits until %s",
 				latest.version(), ready.Format(time.RFC3339))
-			waiting[major] = ready
+			waiting[postgresName(major)] = ready
 			continue
 		}
 		u.printf("PostgreSQL %s is ready and replaces %s",
 			latest.version(), current.version())
 		latest.build = 1
-		wanted[major] = latest.pin
-		u.updates = append(u.updates,
-			update{from: current, to: latest.pin, released: latest.date})
+		wanted.postgres[major] = latest.pin
+		u.updates = append(u.updates, update{
+			name: "PostgreSQL", version: latest.version(),
+			text: fmt.Sprintf("PostgreSQL %s replaces %s. It was released on %s: "+
+				"[release notes](https://www.postgresql.org/docs/release/%s/).",
+				latest.version(), current.version(),
+				latest.date.Format(time.DateOnly), latest.version()),
+			in: func(p pins) bool { return p.postgres[major] == latest.pin },
+		})
 	}
 	return wanted, waiting, nil
+}
+
+func postgresName(major int) string { return fmt.Sprintf("PostgreSQL %d", major) }
+
+// findLibraryUpdates adds the libraries that are ready to the wanted pins, and
+// returns what is published. A new library gives every archive a new build.
+func (u *updater) findLibraryUpdates(
+	pinned pins, wanted *pins, waiting map[string]time.Time,
+) (map[string]libraryReleases, error) {
+	published := map[string]libraryReleases{}
+	changed := false
+	for i, current := range pinned.libraries {
+		releases, err := u.libraryReleases(current)
+		if err != nil {
+			return nil, err
+		}
+		published[current.name] = releases
+		if err := releases.check("main", current); err != nil {
+			return nil, err
+		}
+		latest := releases.latest(current)
+		if latest.tag == current.tag {
+			u.printf("%s is the latest version", current)
+			continue
+		}
+		if ready := latest.date.Add(u.minAge); ready.After(u.now) {
+			u.printf("%s waits until %s", latest, ready.Format(time.RFC3339))
+			waiting[current.name] = ready
+			continue
+		}
+		if !digestFormat.MatchString(latest.sha256) {
+			return nil, fmt.Errorf("%s has no checksum on GitHub", latest)
+		}
+		u.printf("%s is ready and replaces %s", latest, current.version())
+		changed = true
+		wanted.libraries[i] = latest.library
+		u.updates = append(u.updates, update{
+			name: latest.title(), version: latest.version(),
+			text: fmt.Sprintf("%s replaces %s. It was released on %s: "+
+				"[release notes](https://github.com/%s/releases/tag/%s).",
+				latest, current.version(), latest.date.Format(time.DateOnly),
+				latest.repository, latest.tag),
+			in: func(p pins) bool {
+				return slices.Contains(p.libraries, latest.library)
+			},
+		})
+	}
+	if changed {
+		for major, p := range wanted.postgres {
+			if p == pinned.postgres[major] {
+				p.build++
+				wanted.postgres[major] = p
+			}
+		}
+	}
+	return published, nil
 }
 
 // checkPin compares a pinned checksum with the published one.
@@ -202,6 +272,7 @@ type proposal struct {
 
 func (u *updater) readProposal(
 	pinned, wanted pins, published map[int]release,
+	libraries map[string]libraryReleases,
 ) (proposal, error) {
 	var p proposal
 	var err error
@@ -211,10 +282,10 @@ func (u *updater) readProposal(
 	if p.pins, err = u.pins(u.branch); err != nil {
 		return p, err
 	}
-	for _, major := range slices.Sorted(maps.Keys(p.pins)) {
-		proposed := p.pins[major]
+	for _, major := range slices.Sorted(maps.Keys(p.pins.postgres)) {
+		proposed := p.pins.postgres[major]
 		// A version that is not published any more has no checksum to compare.
-		if proposed == pinned[major] ||
+		if proposed.version() == pinned.postgres[major].version() ||
 			proposed.minor > published[major].minor {
 			continue
 		}
@@ -222,11 +293,20 @@ func (u *updater) readProposal(
 			return p, err
 		}
 	}
+	for _, proposed := range p.pins.libraries {
+		releases := libraries[proposed.name]
+		if _, exists := releases[proposed.tag]; !exists {
+			continue
+		}
+		if err := releases.check("the branch "+branchName, proposed); err != nil {
+			return p, err
+		}
+	}
 	merged, err := u.merged()
 	if err != nil {
 		return p, err
 	}
-	p.right = maps.Equal(merged, wanted)
+	p.right = merged.equal(wanted)
 	ours, err := u.isOurs(u.branch)
 	if err != nil {
 		return p, err
@@ -255,7 +335,7 @@ func (u *updater) declined() (bool, error) {
 		return false, err
 	}
 	for _, update := range u.updates {
-		if proposed[update.to.major] != update.to {
+		if !update.in(proposed) {
 			return false, nil
 		}
 	}
@@ -317,12 +397,31 @@ func (u *updater) withdraw(p proposal, reasons string) error {
 }
 
 func closingReasons(
-	proposed, pinned pins, published map[int]release, waiting map[int]time.Time,
+	proposed, pinned pins, published map[int]release,
+	libraries map[string]libraryReleases, waiting map[string]time.Time,
 ) string {
 	var reasons []string
-	for _, major := range slices.Sorted(maps.Keys(proposed)) {
-		old, latest := proposed[major], published[major]
-		if old.minor <= pinned[major].minor {
+	for _, old := range proposed.libraries {
+		if slices.Contains(pinned.libraries, old) {
+			continue
+		}
+		latest := libraries[old.name].latest(old)
+		until := waiting[old.name].Format("2006-01-02 15:04 MST")
+		switch {
+		case waiting[old.name].IsZero():
+			reasons = append(reasons, fmt.Sprintf(
+				"%s is not published any more, or `main` has a newer one.", old))
+		case latest.tag == old.tag:
+			reasons = append(reasons, fmt.Sprintf("The source of %s was "+
+				"published again, and it waits until %s.", old, until))
+		default:
+			reasons = append(reasons, fmt.Sprintf("%s replaces %s, and it waits "+
+				"until %s.", latest, old.version(), until))
+		}
+	}
+	for _, major := range slices.Sorted(maps.Keys(proposed.postgres)) {
+		old, latest := proposed.postgres[major], published[major]
+		if old.minor <= pinned.postgres[major].minor {
 			continue
 		}
 		if old.minor > latest.minor {
@@ -331,7 +430,7 @@ func closingReasons(
 				old.version(), latest.version()))
 			continue
 		}
-		until := waiting[major].Format("2006-01-02 15:04 MST")
+		until := waiting[postgresName(major)].Format("2006-01-02 15:04 MST")
 		if old.minor < latest.minor {
 			reasons = append(reasons, fmt.Sprintf("PostgreSQL %s replaces %s, "+
 				"and it waits until %s.", latest.version(), old.version(), until))
@@ -352,7 +451,7 @@ func closingReasons(
 func (u *updater) newMajors(
 	pinned pins, published map[int]release,
 ) ([]int, error) {
-	highest := slices.Max(slices.Collect(maps.Keys(pinned)))
+	highest := slices.Max(slices.Collect(maps.Keys(pinned.postgres)))
 	var majors []int
 	for _, major := range slices.Sorted(maps.Keys(published)) {
 		if major > highest {
@@ -394,29 +493,24 @@ func (u *updater) announce(major int) error {
 }
 
 func (u *updater) title() string {
-	var versions []string
-	for _, update := range u.updates {
-		versions = append(versions, update.to.version())
+	var parts []string
+	for i, update := range u.updates {
+		if i > 0 && update.name == u.updates[i-1].name {
+			parts[len(parts)-1] += " and " + update.version
+			continue
+		}
+		parts = append(parts, update.name+" to "+update.version)
 	}
-	last := len(versions) - 1
-	list := versions[last]
-	if last > 0 {
-		list = strings.Join(versions[:last], ", ") + " and " + list
-	}
-	return "fix: update PostgreSQL to " + list
+	return "fix: update " + strings.Join(parts, ", ")
 }
 
 func (u *updater) body() string {
 	var b strings.Builder
 	for _, update := range u.updates {
-		version := update.to.version()
-		fmt.Fprintf(&b, "- PostgreSQL %s replaces %s. It was released on %s: "+
-			"[release notes](https://www.postgresql.org/docs/release/%s/).\n",
-			version, update.from.version(), update.released.Format(time.DateOnly),
-			version)
+		b.WriteString("- " + update.text + "\n")
 	}
-	b.WriteString("\nThe source has the checksum that postgresql.org " +
-		"publishes.\n\n**Merging this publishes the release.** Read the release " +
+	b.WriteString("\nThe sources have the checksums that postgresql.org and " +
+		"GitHub publish.\n\n**Merging this publishes the release.** Read the release " +
 		"notes first, because some versions need work on existing databases.\n")
 	return b.String()
 }

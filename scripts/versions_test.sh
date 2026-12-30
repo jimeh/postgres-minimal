@@ -50,6 +50,27 @@ test_versions_new_major() {
   fails "BUILD of a new version is 1" "$scripts/check-versions.sh" HEAD
 }
 
+test_versions_libraries_format() {
+  pin 19 19.1 1
+  libraries 1.4-beta
+  fails "has an unexpected line" "$scripts/check-versions.sh"
+  libraries
+  sed -i /lz4/d build/libraries
+  fails "does not have exactly" "$scripts/check-versions.sh"
+}
+
+test_versions_new_library() {
+  pin 19 19.9 2
+  pin 20 20.0 1
+  commit
+  libraries 1.5
+  pin 19 19.9 3
+  fails "versions/20.env: build/libraries changes without" \
+    "$scripts/check-versions.sh" HEAD
+  pin 20 20.1 1
+  "$scripts/check-versions.sh" HEAD
+}
+
 # changed FILE prints the majors to build after a change of that file.
 changed() {
   pin 19 19.0 1

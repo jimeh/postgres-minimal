@@ -19,6 +19,7 @@ allowed='^postgresql/(
 |(bin|lib|share|share/extension|share/tsearch_data|share/timezonesets)/
 |bin/[a-z_]+
 |lib/[a-z0-9_]+[.]so|lib/libpq[.]so[.]5
+|lib/lib(crypto|ssl)-postgres-minimal[.]so[.]3
 |share/[a-z_]+([.]conf)?[.](bki|sql|sample|txt)
 |share/extension/[a-z_]+([.]control|--[0-9.-]+[.]sql)
 |share/timezone/.*
@@ -43,12 +44,21 @@ if [[ "$(ls bin)" != "$(tr ' ' '\n' <<<"$programs")" ]]; then
   fail "unexpected or missing programs: $(ls bin)"
 fi
 while read -r extension; do
-  control="share/extension/$extension.control"
-  # shellcheck disable=SC2016
-  module="$(sed -n "s|^module_pathname = '\$libdir/\(.*\)'|\1|p" "$control")"
-  if [[ -z "$module" || ! -f "lib/$module.so" ]]; then
-    fail "the extension $extension is incomplete"
+  names="$extension"
+  if [[ "$extension" == spi ]]; then
+    names="autoinc insert_username moddatetime refint"
   fi
+  for name in $names; do
+    control="share/extension/$name.control"
+    module="$name"
+    if [[ -f "$control" ]]; then
+      # shellcheck disable=SC2016
+      module="$(sed -n "s|^module_pathname = '\$libdir/\(.*\)'|\1|p" "$control")"
+    fi
+    if [[ -z "$module" || ! -f "lib/$module.so" ]]; then
+      fail "the extension $name is incomplete"
+    fi
+  done
 done </repo/build/extensions
 if [[ -n "$(find . -perm /6022)" ]]; then
   fail "files that others can write, or with special rights"
@@ -70,7 +80,7 @@ while read -r file; do
     case "$library" in
     "" | libc.so.6 | libm.so.6 | libdl.so.2 | libpthread.so.0 | librt.so.1) ;;
     ld-linux-x86-64.so.2 | ld-linux-aarch64.so.1) ;;
-    libpq.so.5)
+    libpq.so.5 | libcrypto-postgres-minimal.so.3 | libssl-postgres-minimal.so.3)
       # shellcheck disable=SC2016
       case "$file" in
       ./bin/*) rpath='$ORIGIN/../lib' ;;
@@ -84,6 +94,11 @@ while read -r file; do
     *) fail "$file needs $library" ;;
     esac
   done <<<"$(sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p' <<<"$dynamic")"
+
+  if nm --dynamic --defined-only "$file" |
+    grep --extended-regexp ' (inflate|deflate|LZ4_|ZSTD_)' >/dev/null; then
+    fail "$file exports the functions of a static library"
+  fi
 
   glibc="$(readelf --version-info --wide "$file" |
     sed -n 's/.*Name: GLIBC_\([0-9.]*\) .*/\1/p' | sort -V | tail -n 1)"

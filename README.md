@@ -10,11 +10,13 @@ They are for applications that bring their own database server, and for tests.
 
 - The server, `initdb`, and all files that they need.
 - `psql`, `pg_ctl`, and the tools for backups and upgrades.
-- Ten extensions, such as `pg_trgm`, `hstore`, and `pg_stat_statements`.
+- The extensions that come with PostgreSQL, such as `pg_trgm`, `pgcrypto`,
+  `postgres_fdw`, and `pg_stat_statements`.
+- TLS with OpenSSL, and compression with lz4, zstd, and zlib.
 
-An archive has about 7 MB and unpacks to about 20 MB. Everything that needs
-another library is left out, such as TLS and ICU. [docs/contents.md](docs/contents.md)
-has the full list and the reasons.
+An archive has about 12 MB and unpacks to about 32 MB. It has all libraries that
+it needs, except glibc. ICU, JIT compilation, and languages such as Python are
+left out. [docs/contents.md](docs/contents.md) has the full list and the reasons.
 
 ## Requirements
 
@@ -29,7 +31,8 @@ RHEL 8, or any later version. Alpine and other systems with musl do not work.
 
 A release has one PostgreSQL version and one build of it: `19.0-1` is the first
 build of PostgreSQL 19.0. New minor versions usually follow some days after
-PostgreSQL publishes them.
+PostgreSQL publishes them. A fix in one of the libraries gives a new build, such as
+`19.0-2`.
 
 ## Download
 
@@ -97,14 +100,14 @@ More documents:
 
 - [Contents of the archives](docs/contents.md)
 - [Releases](docs/releasing.md)
-- [Updates of PostgreSQL](docs/updates.md)
+- [Updates of PostgreSQL and the libraries](docs/updates.md)
 
 ## License
 
 The scripts in this repository have the [MIT license](LICENSE). The archives
 contain PostgreSQL, which has the
 [PostgreSQL License](https://www.postgresql.org/about/licence/). It is in the
-file `COPYRIGHT` of each archive, and `THIRD-PARTY-NOTICES` has the terms of code
-from others inside PostgreSQL.
+file `COPYRIGHT` of each archive. `THIRD-PARTY-NOTICES` has the licenses of
+OpenSSL, lz4, zstd, and zlib, and the terms of code from others inside PostgreSQL.
 
 This is not a project of the PostgreSQL Global Development Group.

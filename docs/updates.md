@@ -1,7 +1,8 @@
-# Updates of PostgreSQL
+# Updates of PostgreSQL and the libraries
 
 The command [cmd/update-postgresql](../cmd/update-postgresql) runs every day. It
-opens a pull request when PostgreSQL has a new minor version. It never merges.
+opens a pull request when PostgreSQL has a new minor version, or a library in the
+archives has a new version. It never merges.
 
 ```bash
 mise run update:postgresql
@@ -25,10 +26,26 @@ uploads its files some days earlier, and does not release all of them.
 
 `-min-age-days` changes the three days.
 
+### Libraries
+
+[build/libraries](../build/libraries) has a line for each one: its name, its
+repository on GitHub, the tag of the release, and the checksum of the source.
+
+- Versions, dates, and checksums come from the releases on GitHub. A version is
+  ready three days after its release, or after the last change of its file.
+- OpenSSL stays on its branch, such as 3.5, because only some branches have long
+  support. To move to another one, change its line by hand. The support of 3.5
+  ends on 8 April 2030.
+- A new version of a library gives every major version of PostgreSQL a higher
+  `BUILD`, so that a security fix does not wait for the next PostgreSQL. A check of
+  pull requests requires this too.
+
 ## The pull request
 
-There is one pull request for all major versions, from the branch
-`update-postgresql`. It sets the new `VERSION` and `SHA256`, and `BUILD=1`.
+There is one pull request for everything, from the branch `update-postgresql`. For
+a new PostgreSQL, it sets the new `VERSION` and `SHA256`, and `BUILD=1`. For a new
+library, it changes the line of the library and raises `BUILD` in the other
+version files.
 
 Every run compares it with what it should be now:
 
@@ -37,8 +54,8 @@ Every run compares it with what it should be now:
 - A newer version that is ready replaces an older one, also if the checks of the
   pull request failed.
 - It closes the pull request and deletes the branch when nothing is ready any
-  more. This happens when PostgreSQL withdraws a version, publishes the same
-  source again, or has a newer version that is still too young. A comment says
+  more. This happens when a version is withdrawn, its unchanged source is
+  published again, or it has a newer version that is still too young. A comment says
   why.
 - If a person closed the pull request, it stays closed until another version or
   another source is ready. Open it again to continue with it. A pull request with
@@ -58,7 +75,7 @@ that, the next run continues. These failures need a person:
   one. Somebody replaced the source, so find out why before you use it. For the
   branch, then close the pull request and delete the branch. The new source
   comes in a new pull request when it is ready.
-- `main` pins a newer version than the published one, so PostgreSQL withdrew it.
+- `main` pins a version that is not published any more.
 - A person changed the branch, and the versions there are wrong.
 - postgresql.org gives an unexpected answer, such as a release date in the
   future.

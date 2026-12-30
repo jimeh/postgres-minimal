@@ -11,6 +11,19 @@ for file in "$scripts"/*_test.sh; do
   source "$file"
 done
 
+# libraries [ZLIB VERSION] pins the libraries.
+libraries() {
+  mkdir -p build
+  local checksum
+  checksum="$(printf "%064d" 0)"
+  cat >build/libraries <<END
+openssl openssl/openssl openssl-3.5.0 $checksum
+zlib madler/zlib v${1:-1.4} $checksum
+lz4 lz4/lz4 v1.12.0 $checksum
+zstd facebook/zstd v1.6.0 $checksum
+END
+}
+
 # pin MAJOR VERSION BUILD [CHECKSUM CHARACTER]
 pin() {
   mkdir -p versions
@@ -68,6 +81,7 @@ for name in $(compgen -A function test_); do
     echo '{"next": 100, "releases": [], "tags": {}}' \
       >"$FAKE_GITHUB/state.json"
     git init --quiet
+    libraries
     "$name"
   ) >"$temporary/output" 2>&1
   status=$?

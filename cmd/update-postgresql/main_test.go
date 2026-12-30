@@ -2,6 +2,7 @@ package main
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -33,11 +34,11 @@ func (w *world) expectPull(title string) {
 
 func (w *world) expectBranch(versions ...pin) {
 	w.t.Helper()
-	want := pins{}
+	want := map[int]pin{}
 	for _, p := range versions {
 		want[p.major] = p
 	}
-	if got := w.branchPins(); !maps.Equal(got, want) {
+	if got := w.branchPins().postgres; !maps.Equal(got, want) {
 		w.t.Fatalf("the branch pins %v, want %v", got, want)
 	}
 }
@@ -364,6 +365,112 @@ func TestClosedPull(t *testing.T) {
 		})
 		w.succeeds()
 		w.expectPull("fix: update PostgreSQL to 19.1")
+	})
+}
+
+// second is the next build of a version.
+func second(p pin) pin {
+	p.build = 2
+	return p
+}
+
+func (w *world) expectLibraries(openssl, zstd string) {
+	w.t.Helper()
+	want := []library{w.library(openSSL, openssl), w.library("zstd", zstd)}
+	if got := w.branchPins().libraries; !slices.Equal(got, want) {
+		w.t.Fatalf("the branch pins %v, want %v", got, want)
+	}
+}
+
+func TestNewLibrary(t *testing.T) {
+	proposed := func(t *testing.T) *world {
+		w := newWorld(t)
+		w.release(openSSL, "openssl-3.5.10", "2027-02-11T12:00:00Z")
+		w.now = at("2027-02-14T12:00:00Z")
+		w.succeeds()
+		w.expectPull("fix: update OpenSSL to 3.5.10")
+		w.expectBranch(second(w.pin(19, 0)), second(w.pin(20, 0)))
+		w.expectLibraries("openssl-3.5.10", "v1.6.0")
+		w.unchanged(w.succeeds)
+		return w
+	}
+	t.Run("gives new builds", func(t *testing.T) { proposed(t) })
+	t.Run("waits", func(t *testing.T) {
+		w := newWorld(t)
+		w.release(openSSL, "openssl-3.5.2", "2027-02-11T12:00:00Z")
+		w.now = at("2027-02-14T11:59:59Z")
+		w.unchanged(w.succeeds)
+	})
+	t.Run("with a new PostgreSQL", func(t *testing.T) {
+		w := newWorld(t)
+		w.publish(19, 1, "2027-02-11")
+		w.release(openSSL, "openssl-3.5.2", "2027-02-10T12:00:00Z")
+		w.release("zstd", "v1.6.1", "2027-02-10T12:00:00Z")
+		w.succeeds()
+		w.expectPull(
+			"fix: update PostgreSQL to 19.1, OpenSSL to 3.5.2, zstd to 1.6.1")
+		w.expectBranch(w.pin(19, 1), second(w.pin(20, 0)))
+		w.expectLibraries("openssl-3.5.2", "v1.6.1")
+	})
+	t.Run("ignores other branches and previews", func(t *testing.T) {
+		w := newWorld(t)
+		w.release(openSSL, "openssl-3.6.0", "2027-01-01T12:00:00Z")
+		w.release(openSSL, "openssl-3.5.2-beta1", "2027-01-01T12:00:00Z")
+		w.release("zstd", "v1.7.0", "2027-01-01T12:00:00Z")
+		w.changeGitHub(func(state *gitHub) {
+			state.Releases["example/zstd"][1].Prerelease = true
+		})
+		w.unchanged(w.succeeds)
+	})
+	t.Run("is withdrawn", func(t *testing.T) {
+		w := proposed(t)
+		w.changeGitHub(func(state *gitHub) {
+			state.Releases["example/openssl"] = state.Releases["example/openssl"][:1]
+		})
+		w.succeeds()
+		w.expectClosed("OpenSSL 3.5.10 is not published any more")
+	})
+	t.Run("is superseded by a young version", func(t *testing.T) {
+		w := proposed(t)
+		w.release(openSSL, "openssl-3.5.11", "2027-02-14T00:00:00Z")
+		w.succeeds()
+		w.expectClosed("OpenSSL 3.5.11 replaces 3.5.10, and it waits until")
+	})
+	t.Run("is declined", func(t *testing.T) {
+		w := proposed(t)
+		w.closePull("User")
+		w.unchanged(w.succeeds)
+		w.release("zstd", "v1.6.1", "2027-02-10T12:00:00Z")
+		w.succeeds()
+		w.expectPull("fix: update OpenSSL to 3.5.10, zstd to 1.6.1")
+	})
+	t.Run("has another file", func(t *testing.T) {
+		w := proposed(t)
+		replace := func(index int, digest string) {
+			w.changeGitHub(func(state *gitHub) {
+				release := &state.Releases["example/openssl"][index]
+				release.Assets[1].Digest = digest
+			})
+		}
+		replace(1, "sha256:"+sum("changed"))
+		w.unchanged(func() {
+			w.failsWith("the branch update-postgresql pins OpenSSL 3.5.10 with")
+		})
+		replace(0, "sha256:"+sum("changed"))
+		w.unchanged(func() { w.failsWith("main pins OpenSSL 3.5.1 with") })
+	})
+	t.Run("has no checksum", func(t *testing.T) {
+		w := newWorld(t)
+		w.release("zstd", "v1.6.1", "2027-02-10T12:00:00Z")
+		w.changeGitHub(func(state *gitHub) {
+			state.Releases["example/zstd"][1].Assets[1].Digest = ""
+		})
+		w.unchanged(func() { w.failsWith("zstd 1.6.1 has no checksum") })
+	})
+	t.Run("pinned version is missing", func(t *testing.T) {
+		w := newWorld(t)
+		w.changeGitHub(func(state *gitHub) { state.Releases = nil })
+		w.unchanged(func() { w.failsWith("has no such release") })
 	})
 }
 

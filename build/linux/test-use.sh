@@ -19,6 +19,12 @@ stop() {
     server=""
   fi
 }
+# Ends the server without a checkpoint, so that the next start reads the WAL.
+crash() {
+  kill -QUIT "$server"
+  wait "$server" || true
+  server=""
+}
 finish() {
   local status=$?
   if [[ "$status" -ne 0 ]]; then
@@ -28,9 +34,10 @@ finish() {
 }
 trap finish EXIT
 
+# start DIRECTORY [OPTION...]
 start() {
   "$bin/postgres" -D "$1" -c listen_addresses= -c unix_socket_directories=/tmp \
-    >>log 2>&1 &
+    "${@:2}" >>log 2>&1 &
   server=$!
   for _ in {1..150}; do
     if "$bin/psql" --command "SELECT 1" >/dev/null 2>&1; then
@@ -62,7 +69,7 @@ files="$(find "$bin" "$root/lib" -type f)"
 while read -r file; do
   libraries="$(ldd "$file")"
   if other="$(grep --extended-regexp --invert-match \
-    "statically linked|linux-vdso|/ld-linux-|/(libc|libm|libdl|libpthread|librt)[.]so|$root/(bin/[.][.]/)?lib/libpq[.]so[.]5" \
+    "statically linked|linux-vdso|/ld-linux-|/(libc|libm|libdl|libpthread|librt)[.]so|$root/(bin/[.][.]/)?lib/lib(pq[.]so[.]5|(crypto|ssl)-postgres-minimal[.]so[.]3)" \
     <<<"$libraries")"; then
     echo "$file needs other libraries: $other" >&2
     exit 1
@@ -84,20 +91,89 @@ expect postgres "SELECT to_tsvector('english', 'running servers')" \
   "'run':1 'server':2"
 expect postgres "SELECT timestamptz '2026-07-01 12:00 Europe/London' \
   AT TIME ZONE 'Asia/Tokyo'" "2026-07-01 20:00:00"
-while read -r extension; do
-  expect postgres "CREATE EXTENSION $extension" "CREATE EXTENSION"
-done </repo/build/extensions
+for control in "$root"/share/extension/*.control; do
+  extension="$(basename "$control" .control)"
+  expect postgres "CREATE EXTENSION IF NOT EXISTS $extension CASCADE" \
+    "CREATE EXTENSION"
+done
+for module in auth_delay auto_explain passwordcheck pg_overexplain \
+  pg_plan_advice; do
+  expect postgres "LOAD '$module'" "LOAD"
+done
 expect postgres "SELECT similarity('postgres', 'postgres'), unaccent('é')" "1|e"
+expect postgres "SELECT pgp_sym_decrypt(pgp_sym_encrypt('secret', 'key',
+  'compress-algo=1, cipher-algo=aes256'), 'key')" "secret"
+stop
+
+start old
+for method in pglz lz4; do
+  expect postgres "CREATE TABLE $method (value text COMPRESSION $method)" \
+    "CREATE TABLE"
+  expect postgres "INSERT INTO $method SELECT string_agg(i::text, ',')
+    FROM generate_series(1, 20000) AS i" "INSERT 0 1"
+done
+expect postgres "SHOW default_toast_compression" "lz4"
+# Every method compresses a page of the WAL, and the crash makes the server read
+# them all. After a checkpoint, the first change of a page writes all of it.
+for method in pglz lz4 zstd; do
+  expect postgres "CREATE TABLE wal_$method AS SELECT 1 AS value" "SELECT 1"
+done
+expect postgres "CHECKPOINT" "CHECKPOINT"
+for method in pglz lz4 zstd; do
+  position="$("$bin/psql" --tuples-only --no-align \
+    --command "SELECT pg_current_wal_insert_lsn()")"
+  PGOPTIONS="-c wal_compression=$method" expect postgres \
+    "UPDATE wal_$method SET value = 2" "UPDATE 1"
+  expect postgres "SELECT count(*) > 0
+    FROM pg_get_wal_block_info('$position', pg_current_wal_insert_lsn())
+    WHERE 'COMPRESS_${method^^}' = ANY (block_fpi_info)" "t"
+done
+crash
+start old
+for method in pglz lz4 zstd; do
+  expect postgres "SELECT value FROM wal_$method" "2"
+done
 stop
 
 start old
 expect postgres "$names" "$sorted"
-"$bin/pg_dump" --format custom --file dump postgres
-expect postgres "CREATE DATABASE restored" "CREATE DATABASE"
-"$bin/pg_restore" --exit-on-error --dbname restored dump
-expect restored "$names" "$sorted"
+for method in gzip lz4 zstd; do
+  "$bin/pg_dump" --format custom --compress "$method" --file dump postgres
+  "$bin/pg_restore" --list dump |
+    grep "Compression: $method" >/dev/null
+  database="restored_$method"
+  expect postgres "CREATE DATABASE $database" "CREATE DATABASE"
+  "$bin/pg_restore" --exit-on-error --dbname "$database" dump
+  expect "$database" "$names" "$sorted"
+done
 "$bin/pg_dumpall" >all.sql
-grep --quiet "CREATE DATABASE restored" all.sql
+grep --quiet "CREATE DATABASE restored_lz4" all.sql
+stop
+
+# The system of this container trusts the authority of the certificate.
+cp /tls/server.key server.key
+chmod 600 server.key
+start old -c listen_addresses=localhost -c ssl=on \
+  -c ssl_cert_file=/tls/server.crt -c ssl_key_file="$PWD/server.key"
+readonly verified="host=localhost dbname=postgres sslrootcert=system"
+expect "$verified" "SELECT ssl_is_used(), version FROM pg_stat_ssl
+  WHERE pid = pg_backend_pid()" "t|TLSv1.3"
+expect "$verified" "SELECT value = (SELECT string_agg(i::text, ',')
+  FROM generate_series(1, 20000) AS i) FROM lz4" "t"
+"$bin/pg_dump" --schema-only --dbname "$verified" |
+  grep people >/dev/null
+if "$bin/psql" --command "SELECT 1" "host=127.0.0.1 sslmode=verify-full \
+  sslrootcert=system" >output 2>&1 ||
+  ! grep --quiet "does not match host name" output; then
+  echo "accepted a certificate for another name: $(<output)" >&2
+  exit 1
+fi
+# An application with an OpenSSL of its own loads libpq.
+python=/usr/libexec/platform-python
+if [[ -x "$python" ]]; then
+  "$python" /repo/build/linux/test-application.py "$root/lib/libpq.so.5" \
+    "$verified user=app"
+fi
 stop
 
 create new
@@ -105,6 +181,8 @@ create new
   --old-datadir old --new-datadir new --username app --socketdir /tmp >>log
 start new
 expect postgres "$names" "$sorted"
-expect restored "$names" "$sorted"
+expect restored_zstd "$names" "$sorted"
+expect postgres "SELECT pg_column_compression(value), length(value) FROM lz4" \
+  "lz4|108893"
 stop
 echo "works with $(ldd --version | head -n 1)"

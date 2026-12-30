@@ -1,3 +1,16 @@
+contrib/dblink/dblink.c
+contrib/pageinspect/btreefuncs.c
+contrib/pgcrypto/crypt-blowfish.c
+contrib/pgcrypto/crypt-des.c
+contrib/pgcrypto/crypt-gensalt.c
+contrib/pgcrypto/crypt-sha.c
+contrib/pgcrypto/mbuf.c
+contrib/pgcrypto/openssl.c
+contrib/pgcrypto/pgcrypto.h
+contrib/pgrowlocks/pgrowlocks.c
+contrib/pgstattuple/pgstatindex.c
+contrib/pgstattuple/pgstattuple.c
+contrib/sslinfo/sslinfo.c
 contrib/tablefunc/tablefunc.c
 src/backend/lib/hyperloglog.c
 src/backend/lib/rbtree.c

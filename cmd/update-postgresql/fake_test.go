@@ -72,9 +72,24 @@ const stateFile = "../github.json"
 type gitHub struct {
 	Pulls  []fakePull
 	Issues []issue
-	Writes []string
+	// Releases has the releases of the libraries by repository.
+	Releases map[string][]fakeRelease
+	Writes   []string
 	// Fail makes the request that contains it fail.
 	Fail string
+}
+
+type fakeRelease struct {
+	Tag        string      `json:"tag_name"`
+	Prerelease bool        `json:"prerelease"`
+	Published  string      `json:"published_at"`
+	Assets     []fakeAsset `json:"assets"`
+}
+
+type fakeAsset struct {
+	Name    string `json:"name"`
+	Digest  string `json:"digest"`
+	Updated string `json:"updated_at"`
 }
 
 type fakePull struct {
@@ -118,6 +133,10 @@ func fakeGH(args []string) (err error) {
 		state.Writes = append(state.Writes, request)
 	}
 	var number int
+	if repository, found := strings.CutSuffix(strings.TrimPrefix(
+		request, "api repos/"), "/releases?per_page=100"); found {
+		return json.NewEncoder(os.Stdout).Encode(state.Releases[repository])
+	}
 	switch {
 	case request == "api pulls?state=open&head={owner}:"+branchName:
 		open := []pull{}
@@ -236,6 +255,9 @@ func newWorld(t *testing.T) *world {
 	w.git("switch", "--quiet", "--orphan", "main")
 	w.publish(19, 0, "2026-11-19")
 	w.publish(20, 0, "2026-11-19")
+	w.release(openSSL, "openssl-3.5.1", "2026-10-01T12:00:00Z")
+	w.release("zstd", "v1.6.0", "2026-10-01T12:00:00Z")
+	w.writeLibraries(w.library(openSSL, "openssl-3.5.1"), w.library("zstd", "v1.6.0"))
 	w.commit(person, w.pin(19, 0), w.pin(20, 0))
 	w.git("push", "--quiet", "origin", "main")
 	w.gitIn(root, "clone", "--quiet", remote, w.command)
@@ -306,6 +328,36 @@ func (w *world) pin(major, minor int) pin {
 	p := pin{major: major, minor: minor, build: 1}
 	p.sha256 = sum(w.files[sourcePath(p)].content)
 	return p
+}
+
+// release publishes a version of a library, whose repository is example/<name>.
+func (w *world) release(name, tag, date string) {
+	w.t.Helper()
+	l := w.library(name, tag)
+	w.changeGitHub(func(state *gitHub) {
+		if state.Releases == nil {
+			state.Releases = map[string][]fakeRelease{}
+		}
+		state.Releases[l.repository] = append(state.Releases[l.repository],
+			fakeRelease{Tag: tag, Published: date, Assets: []fakeAsset{
+				{Name: name + ".zip", Digest: "sha256:0", Updated: date},
+				{
+					Name:   name + "-" + l.version() + ".tar.gz",
+					Digest: "sha256:" + l.sha256, Updated: date,
+				},
+			}})
+	})
+}
+
+func (w *world) library(name, tag string) library {
+	return library{name, "example/" + name, tag, sum(tag)}
+}
+
+func (w *world) writeLibraries(libraries ...library) {
+	w.t.Helper()
+	file := filepath.Join(w.person, librariesFile)
+	w.must(os.MkdirAll(filepath.Dir(file), 0o700))
+	w.must(os.WriteFile(file, []byte(librariesContent(libraries)), 0o600))
 }
 
 func (w *world) gitIn(dir string, args ...string) string {

@@ -3,13 +3,13 @@
 This repository builds, tests, and releases small PostgreSQL servers. The
 [README](README.md) explains it to users.
 
-| Path                     | Content                                                                                 |
-| ------------------------ | --------------------------------------------------------------------------------------- |
-| `versions/<major>.env`   | The pinned PostgreSQL versions. No other file has one                                   |
-| `build/`                 | What goes into an archive. `build/linux` has all that needs Linux                       |
-| `scripts/`               | Scripts of CI and releases, with tests in `*_test.sh`                                   |
-| `cmd/update-postgresql/` | The daily update                                                                        |
-| `docs/`                  | [Contents](docs/contents.md), [releases](docs/releasing.md), [updates](docs/updates.md) |
+| Path                     | Content                                                                                      |
+| ------------------------ | -------------------------------------------------------------------------------------------- |
+| `versions/<major>.env`   | The pinned PostgreSQL versions. No other file has one                                        |
+| `build/`                 | What goes into an archive, with the pinned libraries. `build/linux` has all that needs Linux |
+| `scripts/`               | Scripts of CI and releases, with tests in `*_test.sh`                                        |
+| `cmd/update-postgresql/` | The daily update                                                                             |
+| `docs/`                  | [Contents](docs/contents.md), [releases](docs/releasing.md), [updates](docs/updates.md)      |
 
 ## Tasks
 
@@ -28,6 +28,7 @@ This repository builds, tests, and releases small PostgreSQL servers. The
   Docker, Bash, curl, jq, gh, and coreutils.
 - Pull requests from forks run CI. Never use `pull_request_target`, and never put
   an untrusted value into a script with `${{ }}`.
+- A change of `build/libraries` needs a higher `BUILD` in every version file.
 - The update command uses only the standard library.
 - Removing an extension, a program, or a feature of the build breaks databases or
   applications that use it.

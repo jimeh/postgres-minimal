@@ -3,7 +3,8 @@
 # build.sh calls it. The paths are fixed, so that they do not change the result.
 
 set -euo pipefail
-jobs="$1"
+version="$1"
+jobs="$2"
 umask 022
 
 echo "Toolchain:"
@@ -14,11 +15,17 @@ source=/build/source
 stage=/build/stage
 package=/build/package/postgresql
 mkdir -p "$source" "$stage" "$package/bin" "$package/lib"
-tar -xf /source.tar.bz2 -C "$source" --strip-components 1
+bash /repo/build/linux/libraries.sh "$jobs"
+libraries=/build/libraries
+# The programs that the build runs find OpenSSL here.
+export LD_LIBRARY_PATH="$libraries/lib"
+
+tar -xf "/sources/postgresql-$version.tar.bz2" -C "$source" --strip-components 1
 cd "$source"
 
 # DT_RPATH, unlike DT_RUNPATH, wins over LD_LIBRARY_PATH, so an application
-# cannot replace libpq by accident. The flags go through configure, because then
+# cannot replace libpq by accident. The static libraries stay invisible, so that
+# an extension from elsewhere uses its own ones. The flags go through configure, because then
 # every make uses them. Make turns $$ into $, and the quotes are for its shell.
 # shellcheck disable=SC2016
 ./configure --quiet \
@@ -26,10 +33,16 @@ cd "$source"
   --disable-rpath \
   --without-icu \
   --without-readline \
-  --without-zlib \
+  --with-lz4 \
+  --with-ssl=openssl \
+  --with-zstd \
+  --with-includes="$libraries/include" \
+  --with-libraries="$libraries/lib" \
+  LZ4_CFLAGS=' ' LZ4_LIBS='-llz4' \
+  ZSTD_CFLAGS=' ' ZSTD_LIBS='-lzstd -lpthread' \
   CPPFLAGS='-D_FORTIFY_SOURCE=2' \
   CFLAGS='-O2 -fPIE -fstack-protector-strong' \
-  LDFLAGS='-Wl,-z,relro,-z,now -Wl,--disable-new-dtags' \
+  LDFLAGS='-Wl,-z,relro,-z,now -Wl,--disable-new-dtags -Wl,--exclude-libs,libz.a:liblz4.a:libzstd.a' \
   LDFLAGS_EX="-pie -Wl,-rpath,'\$\$ORIGIN/../lib'" \
   LDFLAGS_SL="-Wl,-rpath,'\$\$ORIGIN'"
 
@@ -50,7 +63,13 @@ done
 cp "$installed"/lib/*.so "$package/lib/"
 rm "$package"/lib/lib{ecpg,ecpg_compat,pgtypes,pq}.so
 cp "$installed/lib/libpq.so.5" "$package/lib/"
+for library in crypto ssl; do
+  file="$package/lib/lib$library-postgres-minimal.so.3"
+  cp "$libraries/lib/${file##*/}" "$file"
+  strip --strip-unneeded "$file"
+done
 cp -R "$installed/share" "$package/"
+rm -r "$package/share/doc"
 cp COPYRIGHT "$package/"
 
 # Prints the comments of a source file that state a copyright or a license.
@@ -89,6 +108,20 @@ notice() {
   printf '\n==== %s ====\n\n' \
     "Data of the Unicode character database, its mapping tables, and CLDR"
   cat /repo/build/licenses/unicode.txt
+
+  printf '\n%s\n' "The archive also contains these libraries. OpenSSL is in \
+lib/, and the others are parts of the programs and of pgcrypto."
+  while read -r name _ tag _; do
+    printf '\n==== %s %s ====\n\n' "$name" "${tag##*[v-]}"
+    if [[ "$name" == openssl ]]; then
+      printf '%s\n\n' "This build changes the names of the libraries, and the \
+paths where they look for certificates."
+    elif [[ "$name" == zstd ]]; then
+      printf '%s\n\n' "Zstandard has a choice between the BSD license and the \
+GPL. It is used here under the BSD license:"
+    fi
+    cat "$libraries/licenses/$name"
+  done </repo/build/libraries
 } >"$package/THIRD-PARTY-NOTICES"
 
 tar --create --sort=name --owner=0 --group=0 --numeric-owner \

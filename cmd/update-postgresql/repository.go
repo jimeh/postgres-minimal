@@ -28,8 +28,32 @@ type pin struct {
 	sha256              string
 }
 
-// pins has the version files by major version.
-type pins map[int]pin
+// pins is everything that a commit pins.
+type pins struct {
+	// postgres has the version files by major version.
+	postgres map[int]pin
+	// libraries has the lines of librariesFile.
+	libraries []library
+}
+
+func (p pins) clone() pins {
+	return pins{maps.Clone(p.postgres), slices.Clone(p.libraries)}
+}
+
+func (p pins) equal(other pins) bool {
+	return maps.Equal(p.postgres, other.postgres) &&
+		slices.Equal(p.libraries, other.libraries)
+}
+
+// files returns the content of all files by name.
+func (p pins) files() map[string]string {
+	files := map[string]string{}
+	for _, version := range p.postgres {
+		files[version.file()] = version.content()
+	}
+	files[librariesFile] = librariesContent(p.libraries)
+	return files
+}
 
 func (p pin) version() string { return fmt.Sprintf("%d.%d", p.major, p.minor) }
 
@@ -132,37 +156,47 @@ func (r *repository) fetch() error {
 	return err
 }
 
-// pins reads the version files of a commit or tree.
+// pins reads the version files and the libraries of a commit or tree.
 func (r *repository) pins(tree string) (pins, error) {
 	files, err := r.git("ls-tree", "--name-only", tree, "versions/")
 	if err != nil {
-		return nil, err
+		return pins{}, err
 	}
-	result := pins{}
+	result := pins{postgres: map[int]pin{}}
 	for name := range strings.FieldsSeq(files) {
 		content, err := r.git("show", tree+":"+name)
 		if err != nil {
-			return nil, err
+			return pins{}, err
 		}
 		p, err := parsePin(name, content+"\n")
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", tree, err)
+			return pins{}, fmt.Errorf("%s: %w", tree, err)
 		}
-		result[p.major] = p
+		result.postgres[p.major] = p
+	}
+	if len(result.postgres) == 0 {
+		return result, nil
+	}
+	content, err := r.git("show", tree+":"+librariesFile)
+	if err != nil {
+		return pins{}, err
+	}
+	if result.libraries, err = parseLibraries(content + "\n"); err != nil {
+		return pins{}, fmt.Errorf("%s: %w", tree, err)
 	}
 	return result, nil
 }
 
-// merged reads the version files that main would have after merging the branch.
-// It is nil if they conflict. So a branch that is only behind main stays.
+// merged reads the pins that main would have after merging the branch. They are
+// empty if there is a conflict. So a branch that is only behind main stays.
 func (r *repository) merged() (pins, error) {
 	output, err := r.git("merge-tree", "--write-tree", r.main, r.branch)
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() == 1 {
-			return nil, nil
+			return pins{}, nil
 		}
-		return nil, err
+		return pins{}, err
 	}
 	return r.pins(output)
 }
@@ -201,15 +235,15 @@ func (r *repository) push(wanted pins, message string) error {
 	if _, err := run(r.dir, env, "", "git", "read-tree", r.main); err != nil {
 		return err
 	}
-	for _, major := range slices.Sorted(maps.Keys(wanted)) {
-		p := wanted[major]
-		blob, err := run(r.dir, env, p.content(),
+	files := wanted.files()
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		blob, err := run(r.dir, env, files[name],
 			"git", "hash-object", "-w", "--stdin")
 		if err != nil {
 			return err
 		}
 		if _, err := run(r.dir, env, "", "git", "update-index", "--cacheinfo",
-			"100644,"+blob+","+p.file()); err != nil {
+			"100644,"+blob+","+name); err != nil {
 			return err
 		}
 	}
