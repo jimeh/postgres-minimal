@@ -25,7 +25,7 @@ module.exports = {
   },
   // The version of the workflows, so that CI can read the lockfile. The first
   // manager below updates it too.
-  constraints: { mise: "2026.12.12" },
+  constraints: { mise: "2026.12.15" },
   customManagers: [
     {
       customType: "regex",
