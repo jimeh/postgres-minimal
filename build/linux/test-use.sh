@@ -150,57 +150,110 @@ done
 grep --quiet "CREATE DATABASE restored_lz4" all.sql
 stop
 
-# Backups of the whole server. pg_verifybackup also reads the WAL of a backup.
+# Backups of the whole server. The table has many pages, and one of them changes,
+# so the incremental backup has only a part of its file.
+#
 # pg_rewind needs the WAL since the last checkpoint that both servers have.
 readonly keep="wal_keep_size=64MB"
 start old -c summarize_wal=on -c "$keep"
-expect postgres "CREATE TABLE changes AS SELECT 1 AS value" "SELECT 1"
+readonly total="SELECT count(*), sum(value) FROM changes"
+expect postgres "CREATE TABLE changes AS SELECT i AS id, 0 AS value
+  FROM generate_series(1, 20000) AS i" "SELECT 20000"
+# Otherwise the server can change all pages later, to mark the rows as visible.
+expect postgres "VACUUM (FREEZE) changes" "VACUUM"
+table="$("$bin/psql" --tuples-only --no-align \
+  --command "SELECT pg_relation_filepath('changes')")"
 "$bin/pg_basebackup" --pgdata full --checkpoint fast
-expect postgres "UPDATE changes SET value = 2" "UPDATE 1"
+expect postgres "UPDATE changes SET value = 1 WHERE id = 1" "UPDATE 1"
 "$bin/pg_basebackup" --pgdata incremental --checkpoint fast \
   --incremental full/backup_manifest
+if [[ ! -f "incremental/${table%/*}/INCREMENTAL.${table##*/}" ]]; then
+  echo "the incremental backup has a whole table" >&2
+  exit 1
+fi
 "$bin/pg_combinebackup" --output combined full incremental
+# pg_verifybackup also reads the WAL of a backup, with pg_waldump.
 for backup in full incremental combined; do
   "$bin/pg_verifybackup" --quiet "$backup"
 done
 for method in gzip lz4 zstd; do
-  "$bin/pg_basebackup" --pgdata "tar_$method" --checkpoint fast --format tar \
-    --compress "server-$method"
-  "$bin/pg_verifybackup" --quiet "tar_$method"
+  "$bin/pg_basebackup" --pgdata "server_$method" --checkpoint fast \
+    --format tar --compress "server-$method" --wal-method fetch
+  "$bin/pg_basebackup" --pgdata "client_$method" --checkpoint fast \
+    --format tar --compress "client-$method"
+  "$bin/pg_verifybackup" --quiet "server_$method"
+  "$bin/pg_verifybackup" --quiet "client_$method"
 done
+rm -r server_* client_*
 
+# pg_receivewal stops when it gets something after the end position.
 mkdir received
-position="$("$bin/psql" --tuples-only --no-align \
-  --command "SELECT pg_current_wal_flush_lsn()")"
-"$bin/pg_receivewal" --directory received --no-loop --endpos "$position"
-if [[ -z "$(ls received)" ]]; then
-  echo "pg_receivewal wrote nothing" >&2
-  exit 1
-fi
-"$bin/pg_amcheck" --database postgres --heapallindexed
-"$bin/pg_basebackup" --pgdata replica --checkpoint fast
-stop
-"$bin/pg_checksums" --check --pgdata old >>log
-start combined
-expect postgres "SELECT value FROM changes" "2"
-stop
+"$bin/psql" --quiet --output /dev/null --command "SELECT pg_switch_wal()"
+readonly position="SELECT pg_current_wal_insert_lsn()"
+from="$("$bin/psql" --tuples-only --no-align --command "$position")"
+expect postgres "UPDATE changes SET value = 1 WHERE id = 2" "UPDATE 1"
+to="$("$bin/psql" --tuples-only --no-align --command "$position")"
+expect postgres "UPDATE changes SET value = 1 WHERE id = 3" "UPDATE 1"
+timeout 60 "$bin/pg_receivewal" --directory received --no-loop --endpos "$to"
+for file in received/*.partial; do
+  mv "$file" "${file%.partial}"
+done
+"$bin/pg_waldump" --path received --start "$from" --end "$to" |
+  grep "UPDATE" >/dev/null
 
-# The replica takes over. The old server had other changes since then, and has to
-# follow the new one.
-cp -R old rewound
-touch replica/standby.signal
-start replica
-expect postgres "SELECT pg_promote()" "t"
-expect postgres "UPDATE changes SET value = 3" "UPDATE 1"
+"$bin/pg_amcheck" --database postgres --heapallindexed
+
+# A replica follows the server, and then takes over.
+mkdir /tmp/replica
+"$bin/pg_basebackup" --pgdata replica --checkpoint fast --write-recovery-conf
+"$bin/pg_ctl" --pgdata replica --log replica.log --wait start --options \
+  "-c listen_addresses= -c unix_socket_directories=/tmp/replica" >>log
+expect postgres "UPDATE changes SET value = 1 WHERE id = 4" "UPDATE 1"
+for _ in {1..150}; do
+  if [[ "$("$bin/psql" --host /tmp/replica --tuples-only --no-align \
+    --command "$total")" == "20000|4" ]]; then
+    break
+  fi
+  sleep 0.2
+done
+expect "host=/tmp/replica dbname=postgres" "$total" "20000|4"
 stop
+expect "host=/tmp/replica dbname=postgres" "SELECT pg_promote()" "t"
+expect "host=/tmp/replica dbname=postgres" \
+  "UPDATE changes SET value = 1 WHERE id = 5" "UPDATE 1"
+"$bin/pg_ctl" --pgdata replica --wait stop >>log
+
+# The old server gets another change, and then has to follow the new one.
+cp -R old rewound
 start rewound -c "$keep"
-expect postgres "UPDATE changes SET value = 4" "UPDATE 1"
+expect postgres "UPDATE changes SET value = 100 WHERE id = 5" "UPDATE 1"
 stop
 "$bin/pg_rewind" --source-pgdata replica --target-pgdata rewound 2>>log
 start rewound
-expect postgres "SELECT value FROM changes" "3"
+expect postgres "$total" "20000|5"
 stop
-rm -r full incremental combined replica rewound received tar_*
+
+start combined
+expect postgres "$total" "20000|1"
+stop
+
+# Damage in a table must not stay unnoticed.
+"$bin/pg_checksums" --check --pgdata combined >>log
+for directory in full combined; do
+  printf 'damage' | dd of="$directory/$table" bs=1 seek=10000 conv=notrunc \
+    status=none
+done
+if "$bin/pg_verifybackup" --quiet full >output 2>&1 ||
+  ! grep --quiet "checksum mismatch for file \"$table\"" output; then
+  echo "pg_verifybackup did not find the damage: $(<output)" >&2
+  exit 1
+fi
+if "$bin/pg_checksums" --check --pgdata combined >output 2>&1 ||
+  ! grep --quiet "checksum verification failed in file" output; then
+  echo "pg_checksums did not find the damage: $(<output)" >&2
+  exit 1
+fi
+rm -r full incremental combined replica rewound received
 
 # rejects MESSAGE CONNECTION
 rejects() {

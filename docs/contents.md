@@ -22,7 +22,9 @@ below the directory `postgresql/`:
 | Damaged data         | `pg_amcheck`, `pg_checksums`, `pg_waldump`                                                    |
 | Upgrades             | `pg_upgrade`, and `pg_controldata`, `pg_resetwal`, and `vacuumdb`, which belong to an upgrade |
 
-`pg_verifybackup` runs `pg_waldump` to check the WAL of a backup.
+`pg_verifybackup` runs `pg_waldump` to check the WAL of a backup. `pg_amcheck` needs
+the extension `amcheck` in each database that it checks, and creates it with the
+option `--install-missing`.
 
 The other programs of PostgreSQL are not included, such as `pgbench`, `ecpg`, and
 `createdb`, which does the same as the SQL command. Header files, static libraries,
@@ -165,7 +167,7 @@ Every archive must pass these tests on its own architecture:
 - PostgreSQL's regression tests, and the regression and isolation tests of the
   extensions. The TAP tests of PostgreSQL do not run, because they need Perl modules
   and programs that the archives do not have.
-- Use on Debian 10, AlmaLinux 8, and Fedora 45, without a network and with a
+- Use on Debian 10, AlmaLinux 8, and a recent Fedora, without a network and with a
   read-only file system. This covers every compression, dumps, backups, a replica
   that takes over, an upgrade with `pg_upgrade`, TLS with certificates, and an
   application that has functions with the names of OpenSSL.

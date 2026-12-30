@@ -44,9 +44,10 @@ repository on GitHub, the tag of the release, and the checksum of the source.
 - OpenSSL stays on its branch, such as 3.5, because only some branches have long
   support. To move to another one, change its line by hand. The support of 3.5
   ends on 8 April 2030.
-- A new version of a library gives every major version of PostgreSQL a higher
-  `BUILD`, so that a security fix does not wait for the next PostgreSQL. CI requires
-  this too.
+- A new version of a library gives every major version of PostgreSQL a new release,
+  so that a security fix does not wait for the next PostgreSQL. For this, `BUILD`
+  goes up, or `VERSION` if PostgreSQL has a new version at the same time. CI
+  requires this too.
 
 ## The pull request
 

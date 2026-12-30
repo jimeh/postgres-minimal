@@ -13,17 +13,17 @@
 </div>
 
 postgres-minimal compiles PostgreSQL from the official source, and publishes it
-as one archive for each architecture. Unpack it into any directory, and run it
-from there:
+as one archive for each architecture. It runs from any directory:
 
-```bash
-tar -xzf postgresql-19.0-1-linux-x64.tar.gz
-postgresql/bin/initdb --pgdata data
-postgresql/bin/postgres -D data
+```console
+$ tar -xzf postgresql-19.0-1-linux-x64.tar.gz
+$ postgresql/bin/postgres --version
+postgres (PostgreSQL) 19.0
 ```
 
 There is nothing to install, and it needs no root. It is for applications that
-bring their own database server, and for tests.
+bring their own database server, and for tests. To try it,
+[download an archive](#download) and [start a server](#start-a-server).
 
 ## What is inside
 
@@ -66,7 +66,6 @@ archive="postgresql-$release-linux-x64.tar.gz"
 url="https://github.com/jimeh/postgres-minimal/releases/download/$release"
 curl --fail --location --remote-name-all "$url/$archive" "$url/SHA256SUMS"
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf "$archive"
 ```
 
 `SHA256SUMS` finds a broken download. To prove that this repository published the
@@ -75,7 +74,14 @@ file, and that its release workflow built it, use the
 
 ```bash
 gh release verify-asset "$release" "$archive" --repo jimeh/postgres-minimal
-gh attestation verify "$archive" --repo jimeh/postgres-minimal
+gh attestation verify "$archive" --repo jimeh/postgres-minimal \
+  --signer-workflow jimeh/postgres-minimal/.github/workflows/release-version.yml
+```
+
+Then unpack it. All files are in the directory `postgresql`:
+
+```bash
+tar -xzf "$archive"
 ```
 
 ## Start a server
