@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Makes certificates for the server localhost and the user app in /tls, and the
-# authority that signs them. Runs in the build container, for test.sh.
+# Makes certificates for the server localhost and the user app in DIRECTORY, and
+# the authority that signs them. test.sh runs it, on Linux in the build container.
 
 set -euo pipefail
-cd /tls
+cd "$1"
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Test authority" \
   -keyout ca.key -out ca.crt 2>/dev/null

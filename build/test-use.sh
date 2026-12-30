@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
-# Uses the unpacked archive as an application does. Runs in clean containers
-# without a network and with a read-only file system, for test.sh.
+# Uses the unpacked archive as an application does, for test.sh. On Linux, this
+# runs in clean containers without a network and with a read-only file system. On
+# macOS, a sandbox has similar limits.
 
 set -euo pipefail
 
+if [[ $# -ne 4 ]]; then
+  echo "usage: $0 UNPACKED TEMPORARY CERTIFICATES APPLICATION, with absolute" \
+    "paths" >&2
+  exit 2
+fi
 root="$1"
+temporary="$2"
+tls="$3"
+application="$4"
 bin="$root/bin"
-export PGHOST=/tmp PGUSER=app PGDATABASE=postgres
-mkdir "/tmp/some data"
-cd "/tmp/some data"
+export PGHOST="$temporary" PGUSER=app PGDATABASE=postgres
+mkdir "$temporary/some data"
+cd "$temporary/some data"
 : >log
 
 server=""
@@ -25,10 +34,17 @@ crash() {
   wait "$server" || true
   server=""
 }
+# Also after a signal, when the status can be 0.
 finish() {
   local status=$?
+  stop || true
+  # The replica, and the servers of pg_upgrade.
+  for file in */postmaster.pid; do
+    if [[ -f "$file" ]]; then
+      "$bin/pg_ctl" --pgdata "${file%/*}" --mode immediate --wait stop || true
+    fi
+  done
   if [[ "$status" -ne 0 ]]; then
-    stop || true
     cat log >&2
   fi
 }
@@ -36,8 +52,8 @@ trap finish EXIT
 
 # start DIRECTORY [OPTION...]
 start() {
-  "$bin/postgres" -D "$1" -c listen_addresses= -c unix_socket_directories=/tmp \
-    "${@:2}" >>log 2>&1 &
+  "$bin/postgres" -D "$1" -c listen_addresses= \
+    -c unix_socket_directories="$temporary" "${@:2}" >>log 2>&1 &
   server=$!
   for _ in {1..150}; do
     if "$bin/psql" --command "SELECT 1" >/dev/null 2>&1; then
@@ -65,16 +81,36 @@ expect() {
   fi
 }
 
-files="$(find "$bin" "$root/lib" -type f)"
-while read -r file; do
-  libraries="$(ldd "$file")"
-  if other="$(grep --extended-regexp --invert-match \
-    "statically linked|linux-vdso|/ld-linux-|/(libc|libm|libdl|libpthread|librt)[.]so|$root/(bin/[.][.]/)?lib/lib(pq[.]so[.]5|(crypto|ssl)-postgres-minimal[.]so[.]3)" \
-    <<<"$libraries")"; then
-    echo "$file needs other libraries: $other" >&2
-    exit 1
-  fi
-done <<<"$files"
+# Ends a program that does not stop by itself. macOS 15 has no timeout.
+within_a_minute() {
+  local program
+  "$@" &
+  program=$!
+  for _ in {1..300}; do
+    if ! kill -0 "$program" 2>/dev/null; then
+      break
+    fi
+    sleep 0.2
+  done
+  kill -KILL "$program" 2>/dev/null || true
+  wait "$program"
+}
+
+if [[ "$(uname)" == Linux ]]; then
+  system="$(ldd --version | head -n 1)"
+  files="$(find "$bin" "$root/lib" -type f)"
+  while read -r file; do
+    libraries="$(ldd "$file")"
+    if other="$(grep --extended-regexp --invert-match \
+      "statically linked|linux-vdso|/ld-linux-|/(libc|libm|libdl|libpthread|librt)[.]so|$root/(bin/[.][.]/)?lib/lib(pq[.]so[.]5|(crypto|ssl)-postgres-minimal[.]so[.]3)" \
+      <<<"$libraries")"; then
+      echo "$file needs other libraries: $other" >&2
+      exit 1
+    fi
+  done <<<"$files"
+else
+  system="macOS $(sw_vers -productVersion) on $(uname -m)"
+fi
 
 readonly names="SELECT string_agg(name, ',' ORDER BY name) FROM people"
 readonly sorted="Zoe,adam,Émile"
@@ -120,13 +156,14 @@ for method in pglz lz4 zstd; do
 done
 expect postgres "CHECKPOINT" "CHECKPOINT"
 for method in pglz lz4 zstd; do
+  label="COMPRESS_$(tr '[:lower:]' '[:upper:]' <<<"$method")"
   position="$("$bin/psql" --tuples-only --no-align \
     --command "SELECT pg_current_wal_insert_lsn()")"
   PGOPTIONS="-c wal_compression=$method" expect postgres \
     "UPDATE wal_$method SET value = 2" "UPDATE 1"
   expect postgres "SELECT count(*) > 0
     FROM pg_get_wal_block_info('$position', pg_current_wal_insert_lsn())
-    WHERE 'COMPRESS_${method^^}' = ANY (block_fpi_info)" "t"
+    WHERE '$label' = ANY (block_fpi_info)" "t"
 done
 crash
 start old
@@ -201,7 +238,8 @@ from="$("$bin/psql" --tuples-only --no-align --command "$position")"
 expect postgres "UPDATE changes SET value = 1 WHERE id = 2" "UPDATE 1"
 to="$("$bin/psql" --tuples-only --no-align --command "$position")"
 expect postgres "UPDATE changes SET value = 1 WHERE id = 3" "UPDATE 1"
-timeout --kill-after=5 60 "$bin/pg_receivewal" --directory received --no-loop --endpos "$to"
+within_a_minute "$bin/pg_receivewal" --directory received --no-loop \
+  --endpos "$to"
 for file in received/*.partial; do
   mv "$file" "${file%.partial}"
 done
@@ -211,22 +249,22 @@ done
 "$bin/pg_amcheck" --database postgres --heapallindexed
 
 # A replica follows the server, and then takes over.
-mkdir /tmp/replica
+mkdir "$temporary/replica"
 "$bin/pg_basebackup" --pgdata replica --checkpoint fast --write-recovery-conf
 "$bin/pg_ctl" --pgdata replica --log replica.log --wait start --options \
-  "-c listen_addresses= -c unix_socket_directories=/tmp/replica" >>log
+  "-c listen_addresses= -c unix_socket_directories=$temporary/replica" >>log
 expect postgres "UPDATE changes SET value = 1 WHERE id = 4" "UPDATE 1"
 for _ in {1..150}; do
-  if [[ "$("$bin/psql" --host /tmp/replica --tuples-only --no-align \
+  if [[ "$("$bin/psql" --host "$temporary/replica" --tuples-only --no-align \
     --command "$total")" == "20000|4" ]]; then
     break
   fi
   sleep 0.2
 done
-expect "host=/tmp/replica dbname=postgres" "$total" "20000|4"
+expect "host=$temporary/replica dbname=postgres" "$total" "20000|4"
 stop
-expect "host=/tmp/replica dbname=postgres" "SELECT pg_promote()" "t"
-expect "host=/tmp/replica dbname=postgres" \
+expect "host=$temporary/replica dbname=postgres" "SELECT pg_promote()" "t"
+expect "host=$temporary/replica dbname=postgres" \
   "UPDATE changes SET value = 1 WHERE id = 5" "UPDATE 1"
 "$bin/pg_ctl" --pgdata replica --wait stop >>log
 
@@ -271,15 +309,17 @@ rejects() {
   fi
 }
 
-# The system of this container trusts the authority of the certificates.
-cp /tls/server.key /tls/client.key .
+# The system trusts the authority of the certificates. On macOS, test.sh sets
+# SSL_CERT_FILE instead, and a free PGPORT.
+cp "$tls/server.key" "$tls/client.key" .
 chmod 600 server.key client.key
-start old -c listen_addresses=localhost -c ssl=on -c ssl_ca_file=/tls/ca.crt \
-  -c ssl_cert_file=/tls/server.crt -c ssl_key_file="$PWD/server.key"
+start old -c listen_addresses=localhost -c ssl=on \
+  -c ssl_ca_file="$tls/ca.crt" -c ssl_cert_file="$tls/server.crt" \
+  -c ssl_key_file="$PWD/server.key"
 readonly verified="host=localhost dbname=postgres sslrootcert=system"
 expect "$verified" "SELECT ssl_is_used(), ssl_version(), ssl_cipher() = cipher
   FROM pg_stat_ssl WHERE pid = pg_backend_pid()" "t|TLSv1.3|t"
-expect "$verified sslcert=/tls/client.crt sslkey=client.key" \
+expect "$verified sslcert=$tls/client.crt sslkey=client.key" \
   "SELECT ssl_client_dn_field('commonName'), ssl_issuer_field('commonName'),
   value FROM ssl_extension_info() WHERE name = 'subjectAltName'" \
   "app|Test authority|DNS:app"
@@ -290,7 +330,8 @@ expect "$verified" "SELECT value = (SELECT string_agg(i::text, ',')
 rejects "does not match host name" "host=127.0.0.1 sslrootcert=system"
 SSL_CERT_FILE=/dev/null SSL_CERT_DIR=/nonexistent \
   rejects "certificate verify failed" "$verified"
-/application/test-application "$root/lib/libpq.so.5" "$verified user=app"
+# libpq.so.5 or libpq.5.dylib
+"$application" "$root"/lib/libpq.* "$verified user=app"
 stop
 
 # docs/contents.md has this configuration.
@@ -314,11 +355,11 @@ stop
 
 create new
 "$bin/pg_upgrade" --old-bindir "$bin" --new-bindir "$bin" \
-  --old-datadir old --new-datadir new --username app --socketdir /tmp >>log
+  --old-datadir old --new-datadir new --username app --socketdir "$temporary" >>log
 start new
 expect postgres "$names" "$sorted"
 expect restored_zstd "$names" "$sorted"
 expect postgres "SELECT pg_column_compression(value), length(value) FROM lz4" \
   "lz4|108893"
 stop
-echo "works with $(ldd --version | head -n 1)"
+echo "works with $system"

@@ -1,0 +1,19 @@
+; The limits of test-use.sh on macOS, for sandbox-exec. WRITABLE is the directory
+; of the test, and BUILD the one of the builds.
+(version 1)
+(allow default)
+
+(deny network*)
+(allow network* (local unix-socket) (remote unix-socket))
+(allow network* (local ip "localhost:*") (remote ip "localhost:*"))
+
+(deny file-write*)
+(allow file-write* (subpath (param "WRITABLE")) (subpath "/dev"))
+
+; Homebrew, Xcode, and its command line tools
+(deny file-read*
+  (subpath "/opt/homebrew")
+  (subpath "/usr/local")
+  (subpath "/Applications")
+  (subpath "/Library/Developer")
+  (subpath (param "BUILD")))

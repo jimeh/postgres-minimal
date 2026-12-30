@@ -4,76 +4,14 @@
 set -euo pipefail
 
 readonly max_glibc=2.28
-readonly programs="initdb pg_amcheck pg_basebackup pg_checksums \
-pg_combinebackup pg_controldata pg_ctl pg_dump pg_dumpall pg_receivewal \
-pg_resetwal pg_restore pg_rewind pg_upgrade pg_verifybackup pg_waldump postgres \
-psql vacuumdb"
-# These have no functions for SQL, and so no control file.
-readonly modules="auth_delay auto_explain passwordcheck pg_overexplain \
-pg_plan_advice"
 
-failed=0
-fail() {
-  echo "$*" >&2
-  failed=1
-}
-
-list="$(tar --list --gzip --file /archive.tar.gz)"
-allowed='^postgresql/(
-|COPYRIGHT|THIRD-PARTY-NOTICES
-|(bin|lib|share|share/extension|share/tsearch_data|share/timezonesets)/
-|bin/[a-z_]+
-|lib/[a-z0-9_]+[.]so|lib/libpq[.]so[.]5
-|lib/lib(crypto|ssl)-postgres-minimal[.]so[.]3
-|share/[a-z_]+([.]conf)?[.](bki|sql|sample|txt)
-|share/extension/[a-z_]+([.]control|--[0-9.-]+[.]sql)
-|share/timezone/.*
-|share/timezonesets/[A-Za-z]+([.]txt)?
-|share/tsearch_data/[a-z_]+[.](affix|dict|rules|stop|syn|ths)
-)$'
-if unexpected="$(grep --extended-regexp --invert-match \
-  "${allowed//$'\n'/}" <<<"$list")"; then
-  fail "unexpected files:"$'\n'"$unexpected"
-fi
-
-mkdir /tmp/unpacked
-tar --extract --same-permissions --gzip --file /archive.tar.gz \
-  --directory /tmp/unpacked
-cd /tmp/unpacked/postgresql
-
-if [[ ! -s COPYRIGHT || ! -s THIRD-PARTY-NOTICES ]]; then
-  fail "a license file is missing"
-fi
-for text in "==== openssl " "==== zlib " "==== lz4 " "==== zstd " \
-  "Apache License" "xxHash - Extremely Fast Hash algorithm"; do
-  if ! grep --quiet --fixed-strings "$text" THIRD-PARTY-NOTICES; then
-    fail "THIRD-PARTY-NOTICES does not have: $text"
-  fi
-done
-
-if [[ "$(ls bin)" != "$(tr ' ' '\n' <<<"$programs")" ]]; then
-  fail "unexpected or missing programs: $(ls bin)"
-fi
-while read -r extension; do
-  names="$extension"
-  if [[ "$extension" == spi ]]; then
-    names="autoinc insert_username moddatetime refint"
-  fi
-  for name in $names; do
-    module="$name"
-    if [[ " $modules " != *" $name "* ]]; then
-      # shellcheck disable=SC2016
-      module="$(sed -n "s|^module_pathname = '\$libdir/\(.*\)'|\1|p" \
-        "share/extension/$name.control")" || true
-    fi
-    if [[ -z "$module" || ! -f "lib/$module.so" ]]; then
-      fail "the extension $name is incomplete"
-    fi
-  done
-done </repo/build/extensions
-if [[ -n "$(find . -perm /6022)" ]]; then
-  fail "files that others can write, or with special rights"
-fi
+repo=/repo
+archive=/archive.tar.gz
+temporary=/tmp
+ending=so
+libraries='libpq[.]so[.]5|lib(crypto|ssl)-postgres-minimal[.]so[.]3'
+# shellcheck source=build/test-contents.sh
+source "$repo/build/test-contents.sh"
 
 files="$(find . -type f)"
 checked=0
@@ -134,10 +72,4 @@ while read -r file; do
   fi
 done <<<"$files"
 
-if [[ "$checked" -lt 20 ]]; then
-  fail "found only $checked ELF files"
-fi
-if [[ "$failed" -ne 0 ]]; then
-  exit 1
-fi
-echo "$(wc -l <<<"$list") entries and $checked ELF files are right"
+finish ELF "$checked"

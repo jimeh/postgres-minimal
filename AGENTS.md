@@ -3,13 +3,13 @@
 This repository builds, tests, and releases small PostgreSQL servers. The
 [README](README.md) explains it to users.
 
-| Path                     | Content                                                                                      |
-| ------------------------ | -------------------------------------------------------------------------------------------- |
-| `versions/<major>.env`   | The pinned PostgreSQL versions. No other file has one                                        |
-| `build/`                 | What goes into an archive, with the pinned libraries. `build/linux` has all that needs Linux |
-| `scripts/`               | Scripts of CI and releases, with tests in `*_test.sh`                                        |
-| `cmd/update-postgresql/` | The daily update                                                                             |
-| `docs/`                  | [Contents](docs/contents.md), [releases](docs/releasing.md), [updates](docs/updates.md)      |
+| Path                     | Content                                                                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `versions/<major>.env`   | The pinned PostgreSQL versions. No other file has one                                                                                             |
+| `build/`                 | What goes into an archive, with the pinned libraries, and what all systems share. `build/linux` and `build/macos` have all that needs one of them |
+| `scripts/`               | Scripts of CI and releases, with tests in `*_test.sh`                                                                                             |
+| `cmd/update-postgresql/` | The daily update                                                                                                                                  |
+| `docs/`                  | [Contents](docs/contents.md), [releases](docs/releasing.md), [updates](docs/updates.md)                                                           |
 
 ## Tasks
 
@@ -21,9 +21,11 @@ This repository builds, tests, and releases small PostgreSQL servers. The
   `build/libraries` with `main`, as CI does. `mise run check` only checks their
   format, so run this too after you change them. Run `git fetch` before it.
 - `mise run format` formats all files.
-- `mise run build` and `mise run test` make and test an archive in Docker. Run
-  them after a change in `build/`. They take some minutes, and `BUILD_JOBS`
-  limits the processors.
+- `mise run build` and `mise run test` make and test an archive for the system of
+  this machine. Run them after a change in `build/`. They take some minutes, and
+  `BUILD_JOBS` limits the processors. Linux needs Docker, and macOS needs Xcode or
+  its command line tools. On macOS, `mise run build:linux` and
+  `mise run test:linux` do the same for Linux in Docker.
 - `mise tasks` lists the others.
 
 ## Rules
@@ -33,7 +35,13 @@ This repository builds, tests, and releases small PostgreSQL servers. The
   release notes. Begin it with a type, such as `fix:` or `docs:`.
 - Merging a change of `VERSION` or `BUILD` publishes an immutable release.
 - The build jobs in CI do not install Mise. Scripts that they run need only
-  Docker, Bash, curl, jq, gh, and coreutils.
+  Docker, Bash, curl, jq, gh, and coreutils. On macOS, they need only macOS and
+  Xcode.
+- `build/macos` and the scripts directly in `build/` run with Bash 3.2 and the BSD
+  tools of macOS. So they cannot use `mapfile`, `${name^^}`, `timeout`, or options
+  that only GNU tools have.
+- `build/macos/sign.sh` handles the certificate and the key for releases. Never
+  print them, and never use `set -x` there.
 - Pull requests from forks run CI. Never use `pull_request_target`, and never put
   an untrusted value into a script with `${{ }}`.
 - A change of `build/libraries` needs a new release of every major version: a higher

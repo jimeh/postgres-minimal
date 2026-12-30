@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- An extension from elsewhere has the signature of somebody else, or an
+	     ad hoc one. Without this, the server cannot load it. -->
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+	<!-- An extension can generate code, for example a language with a JIT
+	     compiler. This allows memory from both MAP_JIT and mmap with mprotect.
+	     With only allow-jit, macOS ends the process in the second case. -->
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<true/>
+</dict>
+</plist>

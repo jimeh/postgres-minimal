@@ -11,9 +11,9 @@ directory="$2"
 source "versions/$major.env"
 cd "$directory"
 
-# The targets that .github/workflows/build.yml builds.
+# The targets that .github/workflows/build.yml builds. A release has all of them.
 expected="$(printf "postgresql-$VERSION-$BUILD-%s.tar.gz\n" \
-  linux-arm64 linux-x64)"
+  linux-arm64 linux-x64 macos-arm64 macos-x64)"
 if [[ "$(LC_ALL=C ls)" != "$expected" ]]; then
   printf 'expected:\n%s\nfound:\n%s\n' "$expected" "$(ls)" >&2
   exit 1

@@ -23,12 +23,22 @@ description = "Install the tools and the Git hooks"
 run = ["mise install", "lefthook install"]
 
 [tasks.build]
-description = "Build the archive of a major version for this machine"
+description = "Build the archive of a major version for the system of this machine"
 usage = 'arg "[major]" default="19"'
-run = 'build/linux/build.sh "${usage_major?}"'
+run = 'build/{{ os() }}/build.sh "${usage_major?}"'
 
 [tasks.test]
 description = "Test the archive that the build made"
+usage = 'arg "[major]" default="19"'
+run = 'build/{{ os() }}/test.sh "${usage_major?}"'
+
+[tasks."build:linux"]
+description = "Build the archive for Linux in Docker, also on macOS"
+usage = 'arg "[major]" default="19"'
+run = 'build/linux/build.sh "${usage_major?}"'
+
+[tasks."test:linux"]
+description = "Test the archive for Linux in Docker, also on macOS"
 usage = 'arg "[major]" default="19"'
 run = 'build/linux/test.sh "${usage_major?}"'
 

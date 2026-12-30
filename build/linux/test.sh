@@ -22,7 +22,7 @@ in_container --volume "$PWD/$archive:/archive.tar.gz:ro" \
 echo "== PostgreSQL's own tests"
 in_container --volume "$PWD/$archive:/archive.tar.gz:ro" \
   --volume "$PWD/$work:/build" \
-  "$image" bash /repo/build/linux/test-regress.sh
+  "$image" bash /repo/build/test-regress.sh /archive.tar.gz /build /tmp
 
 unpacked="$work/unpacked"
 rm -rf "$unpacked"
@@ -34,14 +34,14 @@ tls="$work/tls"
 rm -rf "$tls"
 mkdir "$tls"
 in_container --volume "$PWD/$tls:/tls" "$image" \
-  bash /repo/build/linux/test-certificates.sh
+  bash /repo/build/test-certificates.sh /tls
 
 application="$work/application"
 rm -rf "$application"
 mkdir "$application"
 in_container --volume "$PWD/$application:/application" "$image" \
   gcc -O2 -Wall -Wextra -Werror -rdynamic -o /application/test-application \
-  /repo/build/linux/test-application.c -ldl
+  /repo/build/test-application.c -ldl
 
 for system in oldest redhat newest; do
   echo "== Use on the system: $system"
@@ -51,6 +51,6 @@ for system in oldest redhat newest; do
     --volume "$PWD/$unpacked:/opt/an application:ro" \
     --volume "$PWD/$tls:/tls:ro" \
     --volume "$PWD/$application:/application:ro" \
-    "$image-$system" bash /repo/build/linux/test-use.sh \
-    "/opt/an application/postgresql"
+    "$image-$system" bash /repo/build/test-use.sh \
+    "/opt/an application/postgresql" /tmp /tls /application/test-application
 done
