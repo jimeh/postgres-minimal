@@ -459,14 +459,40 @@ func TestNewLibrary(t *testing.T) {
 		replace(0, "sha256:"+sum("changed"))
 		w.unchanged(func() { w.failsWith("main pins OpenSSL 3.5.1 with") })
 	})
-	t.Run("has no checksum", func(t *testing.T) {
+	t.Run("has a file that changed later", func(t *testing.T) {
 		w := newWorld(t)
-		w.release("zstd", "v1.6.1", "2027-02-10T12:00:00Z")
+		w.release("zstd", "v1.6.1", "2027-02-01T12:00:00Z")
 		w.changeGitHub(func(state *gitHub) {
-			state.Releases["example/zstd"][1].Assets[1].Digest = ""
+			state.Releases["example/zstd"][1].Assets[1].Updated = "2027-02-11T12:00:00Z"
 		})
-		w.unchanged(func() { w.failsWith("zstd 1.6.1 has no checksum") })
+		w.now = at("2027-02-14T11:59:59Z")
+		w.unchanged(w.succeeds)
+		w.now = at("2027-02-14T12:00:00Z")
+		w.succeeds()
+		w.expectPull("fix: update zstd to 1.6.1")
+		body := w.gitHub().Pulls[0].Body
+		if !strings.Contains(body, "It was released on 2027-02-01:") {
+			t.Errorf("the text has another date: %s", body)
+		}
 	})
+	// An older version that is complete is no replacement.
+	for name, change := range map[string]func(*fakeRelease){
+		"has no checksum": func(r *fakeRelease) { r.Assets[1].Digest = "" },
+		"has no file":     func(r *fakeRelease) { r.Assets = r.Assets[:1] },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.release("zstd", "v1.6.1", "2027-01-01T12:00:00Z")
+			w.release("zstd", "v1.6.2", "2027-02-11T12:00:00Z")
+			w.changeGitHub(func(state *gitHub) {
+				change(&state.Releases["example/zstd"][2])
+			})
+			w.now = at("2027-02-14T11:59:59Z")
+			w.unchanged(w.succeeds)
+			w.now = at("2027-02-14T12:00:00Z")
+			w.unchanged(func() { w.failsWith("zstd 1.6.2 has no source file") })
+		})
+	}
 	t.Run("pinned version is missing", func(t *testing.T) {
 		w := newWorld(t)
 		w.changeGitHub(func(state *gitHub) { state.Releases = nil })

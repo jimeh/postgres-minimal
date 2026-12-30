@@ -36,7 +36,12 @@ cd /build/lz4
 quietly make --jobs "$jobs" -C lib CFLAGS="$flags" liblz4.a
 cp lib/liblz4.a "$prefix/lib/"
 cp lib/lz4.h lib/lz4hc.h lib/lz4frame.h "$prefix/include/"
-cp lib/LICENSE "$prefix/licenses/lz4"
+# LICENSE is not about xxHash, which has its terms in its first comment.
+{
+  cat lib/LICENSE
+  printf '\nlz4 contains xxHash:\n\n'
+  sed '/\*\//q' lib/xxhash.c
+} >"$prefix/licenses/lz4"
 
 cd /build/zstd
 quietly make --jobs "$jobs" -C lib CFLAGS="$flags" libzstd.a-mt
@@ -45,7 +50,8 @@ cp lib/zstd.h lib/zstd_errors.h "$prefix/include/"
 # LICENSE is the BSD license. COPYING has the GPL, the other choice.
 cp LICENSE "$prefix/licenses/zstd"
 
-# OpenSSL is shared, because the server and sslinfo must use the same one.
+# The server and sslinfo must use the same OpenSSL, so they need the shared
+# libraries. The static ones are for libpq.
 cd /build/openssl
 # The certificates of the system are in a file on RHEL, and in a directory on new
 # versions of Fedora, and on Debian, SUSE, Arch, and others. OpenSSL looks at all.
@@ -74,7 +80,7 @@ quietly ./Configure --config=/repo/build/linux/openssl.conf \
   LDFLAGS='-Wl,-z,relro,-z,now -Wl,--disable-new-dtags -Wl,-rpath,\$$ORIGIN'
 quietly make --jobs "$jobs" build_libs
 quietly make install_dev DESTDIR=/build/openssl-stage
-cp -P /build/openssl-stage/etc/postgres-minimal/lib/*.so* "$prefix/lib/"
+cp -P /build/openssl-stage/etc/postgres-minimal/lib/lib* "$prefix/lib/"
 cp -R /build/openssl-stage/etc/postgres-minimal/include/openssl \
   "$prefix/include/"
 cp LICENSE.txt "$prefix/licenses/openssl"

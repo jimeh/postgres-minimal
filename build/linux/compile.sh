@@ -25,8 +25,9 @@ cd "$source"
 
 # DT_RPATH, unlike DT_RUNPATH, wins over LD_LIBRARY_PATH, so an application
 # cannot replace libpq by accident. The static libraries stay invisible, so that
-# an extension from elsewhere uses its own ones. The flags go through configure, because then
-# every make uses them. Make turns $$ into $, and the quotes are for its shell.
+# an extension from elsewhere uses its own ones. The flags go through configure,
+# because then every make uses them. Make turns $$ into $, and the quotes are for
+# its shell.
 # shellcheck disable=SC2016
 ./configure --quiet \
   --prefix=/opt/postgresql \
@@ -45,6 +46,13 @@ cd "$source"
   LDFLAGS='-Wl,-z,relro,-z,now -Wl,--disable-new-dtags -Wl,--exclude-libs,libz.a:liblz4.a:libzstd.a' \
   LDFLAGS_EX="-pie -Wl,-rpath,'\$\$ORIGIN/../lib'" \
   LDFLAGS_SL="-Wl,-rpath,'\$\$ORIGIN'"
+
+# libpq has an OpenSSL of its own inside. An application can export functions with
+# the same names, as Node.js does, and they win over those of any shared library.
+# OpenSSL is made to stay loaded until the process ends, so libpq stays too.
+make --silent --jobs "$jobs" -C src/interfaces/libpq all \
+  SHLIB_LINK="$libraries/lib/libssl.a $libraries/lib/libcrypto.a \
+-ldl -lm -lpthread -Wl,-z,defs,-z,nodelete"
 
 mapfile -t extensions </repo/build/extensions
 make --silent --jobs "$jobs" all
@@ -110,7 +118,7 @@ notice() {
   cat /repo/build/licenses/unicode.txt
 
   printf '\n%s\n' "The archive also contains these libraries. OpenSSL is in \
-lib/, and the others are parts of the programs and of pgcrypto."
+lib/ and inside libpq, and the others are parts of the programs and of pgcrypto."
   while read -r name _ tag _; do
     printf '\n==== %s %s ====\n\n' "$name" "${tag##*[v-]}"
     if [[ "$name" == openssl ]]; then

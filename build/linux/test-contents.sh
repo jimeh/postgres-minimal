@@ -6,6 +6,9 @@ set -euo pipefail
 readonly max_glibc=2.28
 readonly programs="initdb pg_controldata pg_ctl pg_dump pg_dumpall pg_resetwal \
 pg_restore pg_upgrade postgres psql vacuumdb"
+# These have no functions for SQL, and so no control file.
+readonly modules="auth_delay auto_explain passwordcheck pg_overexplain \
+pg_plan_advice"
 
 failed=0
 fail() {
@@ -39,6 +42,12 @@ cd /tmp/unpacked/postgresql
 if [[ ! -s COPYRIGHT || ! -s THIRD-PARTY-NOTICES ]]; then
   fail "a license file is missing"
 fi
+for text in "==== openssl " "==== zlib " "==== lz4 " "==== zstd " \
+  "Apache License" "xxHash - Extremely Fast Hash algorithm"; do
+  if ! grep --quiet --fixed-strings "$text" THIRD-PARTY-NOTICES; then
+    fail "THIRD-PARTY-NOTICES does not have: $text"
+  fi
+done
 
 if [[ "$(ls bin)" != "$(tr ' ' '\n' <<<"$programs")" ]]; then
   fail "unexpected or missing programs: $(ls bin)"
@@ -49,11 +58,11 @@ while read -r extension; do
     names="autoinc insert_username moddatetime refint"
   fi
   for name in $names; do
-    control="share/extension/$name.control"
     module="$name"
-    if [[ -f "$control" ]]; then
+    if [[ " $modules " != *" $name "* ]]; then
       # shellcheck disable=SC2016
-      module="$(sed -n "s|^module_pathname = '\$libdir/\(.*\)'|\1|p" "$control")"
+      module="$(sed -n "s|^module_pathname = '\$libdir/\(.*\)'|\1|p" \
+        "share/extension/$name.control")" || true
     fi
     if [[ -z "$module" || ! -f "lib/$module.so" ]]; then
       fail "the extension $name is incomplete"
@@ -76,6 +85,18 @@ while read -r file; do
   checked=$((checked + 1))
   dynamic="$(readelf --dynamic --wide "$file")"
 
+  private='inflate|deflate|LZ4_|ZSTD_'
+  if [[ "$file" == ./lib/libpq.so.5 ]]; then
+    private+='|(SSL|TLS|EVP|X509|OPENSSL|CRYPTO|ERR)_'
+    if [[ "$dynamic" == *"[libcrypto"* || "$dynamic" == *"[libssl"* ]]; then
+      fail "$file uses a shared OpenSSL, which an application can replace"
+    fi
+  fi
+  if nm --dynamic --defined-only "$file" |
+    grep --extended-regexp " ($private)" >/dev/null; then
+    fail "$file exports the functions of a static library"
+  fi
+
   while read -r library; do
     case "$library" in
     "" | libc.so.6 | libm.so.6 | libdl.so.2 | libpthread.so.0 | librt.so.1) ;;
@@ -94,11 +115,6 @@ while read -r file; do
     *) fail "$file needs $library" ;;
     esac
   done <<<"$(sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p' <<<"$dynamic")"
-
-  if nm --dynamic --defined-only "$file" |
-    grep --extended-regexp ' (inflate|deflate|LZ4_|ZSTD_)' >/dev/null; then
-    fail "$file exports the functions of a static library"
-  fi
 
   glibc="$(readelf --version-info --wide "$file" |
     sed -n 's/.*Name: GLIBC_\([0-9.]*\) .*/\1/p' | sort -V | tail -n 1)"

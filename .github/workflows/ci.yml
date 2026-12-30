@@ -37,8 +37,9 @@ jobs:
           version: 2026.12.12
           cache_save: ${{ github.event_name != 'pull_request' }}
       - run: mise run check
+      # Also after a merge, because two pull requests can raise BUILD to the same
+      # number, and then the second one gives no release.
       - name: Compare the version files with the base
-        if: github.event_name == 'pull_request'
         run: scripts/check-versions.sh "$BASE"
       - id: majors
         name: Find the major versions to build

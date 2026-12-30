@@ -70,8 +70,10 @@ func (l library) numbers() []int {
 }
 
 type libraryRelease struct {
+	// library has no checksum if the source file or its digest is missing.
 	library
-	date time.Time
+	// changed is the last change of the file, or the publication.
+	published, changed time.Time
 }
 
 // libraryReleases has the published versions of a library by tag.
@@ -103,19 +105,19 @@ func (r *repository) libraryReleases(pinned library) (libraryReleases, error) {
 			!versionFormat.MatchString(strings.TrimPrefix(l.tag, pinned.prefix())) {
 			continue
 		}
+		release := libraryRelease{l, entry.Published, entry.Published}
 		file := l.name + "-" + l.version() + ".tar.gz"
 		for _, asset := range entry.Assets {
 			if asset.Name != file {
 				continue
 			}
-			l.sha256 = strings.TrimPrefix(asset.Digest, "sha256:")
-			date := entry.Published
+			release.sha256 = strings.TrimPrefix(asset.Digest, "sha256:")
 			// A replaced file waits again.
-			if asset.Updated.After(date) {
-				date = asset.Updated
+			if asset.Updated.After(release.changed) {
+				release.changed = asset.Updated
 			}
-			releases[l.tag] = libraryRelease{l, date}
 		}
+		releases[l.tag] = release
 	}
 	return releases, nil
 }

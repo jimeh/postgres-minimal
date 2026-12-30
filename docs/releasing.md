@@ -98,7 +98,10 @@ Settings:
 
 - Enable immutable releases. Without them, publishing fails.
 - Protect `main`, and require the check `ci`. It is the only one that always
-  runs.
+  runs. Also require branches to be up to date before merging. Otherwise two pull
+  requests can raise `BUILD` to the same number, and the second one gives no
+  release. CI fails on `main` if that happens to a library. Raise `BUILD` again
+  then.
 - Allow only squash merging, with the title of the pull request as the message.
   Release notes list these titles.
 

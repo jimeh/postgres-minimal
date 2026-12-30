@@ -32,7 +32,8 @@ uploads its files some days earlier, and does not release all of them.
 repository on GitHub, the tag of the release, and the checksum of the source.
 
 - Versions, dates, and checksums come from the releases on GitHub. A version is
-  ready three days after its release, or after the last change of its file.
+  ready three days after its release, or after the last change of its file. If the
+  file or its checksum is missing then, the run fails.
 - OpenSSL stays on its branch, such as 3.5, because only some branches have long
   support. To move to another one, change its line by hand. The support of 3.5
   ends on 8 April 2030.
@@ -76,6 +77,8 @@ that, the next run continues. These failures need a person:
   branch, then close the pull request and delete the branch. The new source
   comes in a new pull request when it is ready.
 - `main` pins a version that is not published any more.
+- The newest version of a library has no source file with the usual name, or no
+  checksum.
 - A person changed the branch, and the versions there are wrong.
 - postgresql.org gives an unexpected answer, such as a release date in the
   future.

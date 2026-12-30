@@ -150,30 +150,54 @@ done
 grep --quiet "CREATE DATABASE restored_lz4" all.sql
 stop
 
-# The system of this container trusts the authority of the certificate.
-cp /tls/server.key server.key
-chmod 600 server.key
-start old -c listen_addresses=localhost -c ssl=on \
+# rejects MESSAGE CONNECTION
+rejects() {
+  if "$bin/psql" --command "SELECT 1" "$2" >output 2>&1 ||
+    ! grep --quiet "$1" output; then
+    echo "expected to fail with \"$1\": $(<output)" >&2
+    exit 1
+  fi
+}
+
+# The system of this container trusts the authority of the certificates.
+cp /tls/server.key /tls/client.key .
+chmod 600 server.key client.key
+start old -c listen_addresses=localhost -c ssl=on -c ssl_ca_file=/tls/ca.crt \
   -c ssl_cert_file=/tls/server.crt -c ssl_key_file="$PWD/server.key"
 readonly verified="host=localhost dbname=postgres sslrootcert=system"
-expect "$verified" "SELECT ssl_is_used(), version FROM pg_stat_ssl
-  WHERE pid = pg_backend_pid()" "t|TLSv1.3"
+expect "$verified" "SELECT ssl_is_used(), ssl_version(), ssl_cipher() = cipher
+  FROM pg_stat_ssl WHERE pid = pg_backend_pid()" "t|TLSv1.3|t"
+expect "$verified sslcert=/tls/client.crt sslkey=client.key" \
+  "SELECT ssl_client_dn_field('commonName'), ssl_issuer_field('commonName'),
+  value FROM ssl_extension_info() WHERE name = 'subjectAltName'" \
+  "app|Test authority|DNS:app"
 expect "$verified" "SELECT value = (SELECT string_agg(i::text, ',')
   FROM generate_series(1, 20000) AS i) FROM lz4" "t"
 "$bin/pg_dump" --schema-only --dbname "$verified" |
   grep people >/dev/null
-if "$bin/psql" --command "SELECT 1" "host=127.0.0.1 sslmode=verify-full \
-  sslrootcert=system" >output 2>&1 ||
-  ! grep --quiet "does not match host name" output; then
-  echo "accepted a certificate for another name: $(<output)" >&2
-  exit 1
-fi
-# An application with an OpenSSL of its own loads libpq.
-python=/usr/libexec/platform-python
-if [[ -x "$python" ]]; then
-  "$python" /repo/build/linux/test-application.py "$root/lib/libpq.so.5" \
-    "$verified user=app"
-fi
+rejects "does not match host name" "host=127.0.0.1 sslrootcert=system"
+SSL_CERT_FILE=/dev/null SSL_CERT_DIR=/nonexistent \
+  rejects "certificate verify failed" "$verified"
+/application/test-application "$root/lib/libpq.so.5" "$verified user=app"
+stop
+
+# docs/contents.md has this configuration.
+cat >openssl.cnf <<'END'
+openssl_conf = openssl_init
+
+[openssl_init]
+providers = providers
+
+[providers]
+default = enabled
+legacy = enabled
+
+[enabled]
+activate = 1
+END
+OPENSSL_CONF="$PWD/openssl.cnf" start old
+expect postgres "SELECT convert_from(decrypt(encrypt('old', 'key', 'bf'), 'key',
+  'bf'), 'UTF8')" "old"
 stop
 
 create new

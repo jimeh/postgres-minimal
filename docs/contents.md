@@ -53,10 +53,16 @@ database with such values needs lz4 in every later build, so it is never removed
 The archives have OpenSSL 3.5, a version with long support. **Its support ends on
 8 April 2030**, and the archives have to move to a later one before that.
 
-- **Its own names.** The libraries in `lib/` are called
-  `libcrypto-postgres-minimal.so.3` and `libssl-postgres-minimal.so.3`, and the
-  names of their functions have a version of their own. So an application can load
-  `libpq.so.5` and use another OpenSSL at the same time.
+- **Two copies.** `libpq.so.5` has one inside, which is invisible for the
+  application that loads it. So the application can use another OpenSSL at the same
+  time, also if that one is a part of its program, as in Node.js. An application
+  must not pass the result of `PQsslStruct` to its own OpenSSL.
+- **Its own names.** The server, its extensions, and the programs use the
+  libraries in `lib/`. They are called `libcrypto-postgres-minimal.so.3` and
+  `libssl-postgres-minimal.so.3`, and their functions have a version of their own.
+  So an extension from elsewhere can bring another OpenSSL.
+- **It stays loaded.** OpenSSL cleans up when the process ends. So `libpq.so.5`
+  stays in the memory of an application after `dlclose`, like OpenSSL itself.
 - **Certificates of the system.** `sslrootcert=system` works. OpenSSL looks at
   `/etc/pki/tls/cert.pem`, `/etc/ssl/certs`, and `/etc/pki/tls/certs`, which
   covers Debian, Ubuntu, RHEL, Fedora, SUSE, and Arch. Minimal containers often
@@ -115,10 +121,12 @@ The archives have OpenSSL 3.5, a version with long support. **Its support ends o
   built, so a later build can differ. The log of a build has the versions of the
   compiler and its tools.
 
-PostgreSQL's own regression tests, and those of the extensions, run against every
-archive. It is also used on Debian 10, AlmaLinux 8, and a new Fedora, without a
-network and with a read-only file system. That covers every compression, and TLS
-with a certificate that the system trusts.
+PostgreSQL's own regression tests, and the regression and isolation tests of the
+extensions, run against every archive. The TAP tests of PostgreSQL do not run,
+because they need Perl modules and programs that the archives do not have. Every
+archive is also used on Debian 10, AlmaLinux 8, and a new Fedora, without a
+network and with a read-only file system. That covers every compression, TLS with
+certificates, and an application that has an OpenSSL of its own.
 
 ## Sizes
 
@@ -126,8 +134,8 @@ Measured with PostgreSQL 19.0 on x64:
 
 | Part                                        | Compressed | Unpacked |
 | ------------------------------------------- | ---------- | -------- |
-| Whole archive                               | 12.0 MB    | 31.5 MB  |
-| OpenSSL                                     | 2.5 MB     | 6.9 MB   |
+| Whole archive                               | 14.0 MB    | 37.4 MB  |
+| OpenSSL, both copies                        | 4.6 MB     | 12.8 MB  |
 | Programs other than `postgres` and `initdb` | 2.1 MB     | 4.8 MB   |
 | Extensions                                  | 0.7 MB     | 2.4 MB   |
 

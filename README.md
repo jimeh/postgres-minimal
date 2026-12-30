@@ -14,7 +14,7 @@ They are for applications that bring their own database server, and for tests.
   `postgres_fdw`, and `pg_stat_statements`.
 - TLS with OpenSSL, and compression with lz4, zstd, and zlib.
 
-An archive has about 12 MB and unpacks to about 32 MB. It has all libraries that
+An archive has about 14 MB and unpacks to about 37 MB. It has all libraries that
 it needs, except glibc. ICU, JIT compilation, and languages such as Python are
 left out. [docs/contents.md](docs/contents.md) has the full list and the reasons.
 

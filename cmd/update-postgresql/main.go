@@ -212,13 +212,14 @@ func (u *updater) findLibraryUpdates(
 			u.printf("%s is the latest version", current)
 			continue
 		}
-		if ready := latest.date.Add(u.minAge); ready.After(u.now) {
+		if ready := latest.changed.Add(u.minAge); ready.After(u.now) {
 			u.printf("%s waits until %s", latest, ready.Format(time.RFC3339))
 			waiting[current.name] = ready
 			continue
 		}
 		if !digestFormat.MatchString(latest.sha256) {
-			return nil, fmt.Errorf("%s has no checksum on GitHub", latest)
+			return nil, fmt.Errorf("%s has no source file with a checksum on "+
+				"GitHub; a person has to look", latest)
 		}
 		u.printf("%s is ready and replaces %s", latest, current.version())
 		changed = true
@@ -227,7 +228,7 @@ func (u *updater) findLibraryUpdates(
 			name: latest.title(), version: latest.version(),
 			text: fmt.Sprintf("%s replaces %s. It was released on %s: "+
 				"[release notes](https://github.com/%s/releases/tag/%s).",
-				latest, current.version(), latest.date.Format(time.DateOnly),
+				latest, current.version(), latest.published.Format(time.DateOnly),
 				latest.repository, latest.tag),
 			in: func(p pins) bool {
 				return slices.Contains(p.libraries, latest.library)
