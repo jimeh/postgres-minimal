@@ -4,8 +4,10 @@
 set -euo pipefail
 
 readonly max_glibc=2.28
-readonly programs="initdb pg_controldata pg_ctl pg_dump pg_dumpall pg_resetwal \
-pg_restore pg_upgrade postgres psql vacuumdb"
+readonly programs="initdb pg_amcheck pg_basebackup pg_checksums \
+pg_combinebackup pg_controldata pg_ctl pg_dump pg_dumpall pg_receivewal \
+pg_resetwal pg_restore pg_rewind pg_upgrade pg_verifybackup pg_waldump postgres \
+psql vacuumdb"
 # These have no functions for SQL, and so no control file.
 readonly modules="auth_delay auto_explain passwordcheck pg_overexplain \
 pg_plan_advice"

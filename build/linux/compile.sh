@@ -63,8 +63,9 @@ for extension in "${extensions[@]}"; do
 done
 
 installed="$stage/opt/postgresql"
-for program in initdb pg_controldata pg_ctl pg_dump pg_dumpall pg_resetwal \
-  pg_restore pg_upgrade postgres psql vacuumdb; do
+for program in initdb pg_amcheck pg_basebackup pg_checksums pg_combinebackup \
+  pg_controldata pg_ctl pg_dump pg_dumpall pg_receivewal pg_resetwal pg_restore \
+  pg_rewind pg_upgrade pg_verifybackup pg_waldump postgres psql vacuumdb; do
   cp "$installed/bin/$program" "$package/bin/"
 done
 # The rest of lib is for compiling other programs, and the libraries of ecpg.

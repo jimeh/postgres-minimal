@@ -150,6 +150,58 @@ done
 grep --quiet "CREATE DATABASE restored_lz4" all.sql
 stop
 
+# Backups of the whole server. pg_verifybackup also reads the WAL of a backup.
+# pg_rewind needs the WAL since the last checkpoint that both servers have.
+readonly keep="wal_keep_size=64MB"
+start old -c summarize_wal=on -c "$keep"
+expect postgres "CREATE TABLE changes AS SELECT 1 AS value" "SELECT 1"
+"$bin/pg_basebackup" --pgdata full --checkpoint fast
+expect postgres "UPDATE changes SET value = 2" "UPDATE 1"
+"$bin/pg_basebackup" --pgdata incremental --checkpoint fast \
+  --incremental full/backup_manifest
+"$bin/pg_combinebackup" --output combined full incremental
+for backup in full incremental combined; do
+  "$bin/pg_verifybackup" --quiet "$backup"
+done
+for method in gzip lz4 zstd; do
+  "$bin/pg_basebackup" --pgdata "tar_$method" --checkpoint fast --format tar \
+    --compress "server-$method"
+  "$bin/pg_verifybackup" --quiet "tar_$method"
+done
+
+mkdir received
+position="$("$bin/psql" --tuples-only --no-align \
+  --command "SELECT pg_current_wal_flush_lsn()")"
+"$bin/pg_receivewal" --directory received --no-loop --endpos "$position"
+if [[ -z "$(ls received)" ]]; then
+  echo "pg_receivewal wrote nothing" >&2
+  exit 1
+fi
+"$bin/pg_amcheck" --database postgres --heapallindexed
+"$bin/pg_basebackup" --pgdata replica --checkpoint fast
+stop
+"$bin/pg_checksums" --check --pgdata old >>log
+start combined
+expect postgres "SELECT value FROM changes" "2"
+stop
+
+# The replica takes over. The old server had other changes since then, and has to
+# follow the new one.
+cp -R old rewound
+touch replica/standby.signal
+start replica
+expect postgres "SELECT pg_promote()" "t"
+expect postgres "UPDATE changes SET value = 3" "UPDATE 1"
+stop
+start rewound -c "$keep"
+expect postgres "UPDATE changes SET value = 4" "UPDATE 1"
+stop
+"$bin/pg_rewind" --source-pgdata replica --target-pgdata rewound 2>>log
+start rewound
+expect postgres "SELECT value FROM changes" "3"
+stop
+rm -r full incremental combined replica rewound received tar_*
+
 # rejects MESSAGE CONNECTION
 rejects() {
   if "$bin/psql" --command "SELECT 1" "$2" >output 2>&1 ||
