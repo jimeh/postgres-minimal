@@ -22,15 +22,23 @@ fail() {
   exit 1
 }
 
-status="$(gh api "$api/compare/$commit...main" --jq .status)"
-if [[ "$status" != ahead && "$status" != identical ]]; then
-  fail "the commit $commit is not on main"
+# An old run that starts again must not publish what main has replaced.
+if [[ "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" != "$commit" ]]; then
+  fail "the commit $commit is not the newest one of main"
 fi
 pinned="$(git show "$commit:versions/$major.env")"
 if [[ "$pinned" != "VERSION=$version"$'\n'"BUILD=$build"$'\n'* ]]; then
   fail "versions/$major.env in $commit pins another version"
 fi
 
+# assemble.sh made SHA256SUMS from the complete set of archives.
+if ! (cd "$directory" && sha256sum --check --strict --quiet SHA256SUMS) ||
+  [[ "$(cd "$directory" && LC_ALL=C ls)" != "$(
+    printf 'SHA256SUMS\n'
+    cut -c 67- "$directory/SHA256SUMS"
+  )" ]]; then
+  fail "$directory does not have exactly the files of SHA256SUMS"
+fi
 expected="$(
   cd "$directory"
   for file in *; do
@@ -50,11 +58,19 @@ has_expected_assets() {
 releases="$(gh api --paginate --slurp "$api/releases?per_page=100" |
   jq 'add // []')"
 
+check_tag() {
+  if [[ "$(gh api "$api/git/ref/tags/$tag" --jq .object.sha)" != "$commit" ]]; then
+    fail "is published, but the tag does not point at $commit. Raise BUILD in" \
+      "versions/$major.env"
+  fi
+}
+
 existing="$(jq --arg tag "$tag" \
   '.[] | select(.tag_name == $tag and (.draft | not))' <<<"$releases")"
 if [[ -n "$existing" ]]; then
   if jq --exit-status '.immutable' <<<"$existing" >/dev/null &&
     has_expected_assets <<<"$existing"; then
+    check_tag
     echo "$tag is already published with these files"
     exit 0
   fi
@@ -145,7 +161,5 @@ if [[ "$(gh api "$api/releases/$id" --jq .immutable)" != true ]]; then
   fail "is published, but not immutable. Enable immutable releases in the" \
     "settings of the repository"
 fi
-if [[ "$(gh api "$api/git/ref/tags/$tag" --jq .object.sha)" != "$commit" ]]; then
-  fail "is published, but the tag does not point at $commit"
-fi
+check_tag
 echo "published $tag"

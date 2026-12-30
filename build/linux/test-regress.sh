@@ -32,7 +32,7 @@ run() {
     exit 1
   fi
   # Also fails if no test ran.
-  grep '^# All [0-9]* tests passed' /tmp/output | sed "s|^#|$1:|"
+  grep '^# All [1-9][0-9]* tests passed' /tmp/output | sed "s|^#|$1:|"
 }
 
 "$bin/pg_ctl" --pgdata "$data" --log /tmp/log --wait start >/dev/null

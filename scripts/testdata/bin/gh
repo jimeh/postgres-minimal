@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A fake gh for the tests. $FAKE_GITHUB has its state: state.json with the
-# releases, tags, and the status of the compared commit, and log with the
-# requests. FAKE_FAULT names a fault to simulate.
+# releases and tags, and log with the requests. main is the one of the local
+# repository. FAKE_FAULT names a fault to simulate.
 
 set -euo pipefail
 
@@ -70,7 +70,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "$method $route" in
-"GET compare/"*) result="$(jq '{status: .compared}' "$state")" ;;
+"GET git/ref/heads/main")
+	result="$(jq --null-input --arg sha "$(git rev-parse main)" '{object: {$sha}}')"
+	;;
 "GET releases?"*)
 	# Two pages, as GitHub does with many releases.
 	result="$(jq '[.releases[:1], .releases[1:]]' "$state")"

@@ -308,9 +308,7 @@ func TestPullOfPerson(t *testing.T) {
 func TestClosedPull(t *testing.T) {
 	closed := func(t *testing.T, by string) *world {
 		w := proposed(t)
-		w.changeGitHub(func(state *gitHub) {
-			state.Pulls[0].State, state.Pulls[0].ClosedBy = "closed", by
-		})
+		w.closePull(by)
 		return w
 	}
 	t.Run("by a person", func(t *testing.T) {
@@ -318,6 +316,34 @@ func TestClosedPull(t *testing.T) {
 		w.unchanged(w.succeeds)
 		w.changeBranch()
 		w.unchanged(w.succeeds)
+		w.git("push", "--quiet", "origin", "--delete", branchName)
+		w.changeGitHub(func(state *gitHub) { state.Pulls[0].Title = "no" })
+		w.unchanged(w.succeeds)
+	})
+	t.Run("by a person, and one of its versions is withdrawn", func(t *testing.T) {
+		w := newWorld(t)
+		w.publish(19, 1, "2027-02-11")
+		w.publish(20, 1, "2027-02-11")
+		w.succeeds()
+		w.closePull("User")
+		w.setLatest(20, 0, "2026-11-19")
+		w.unchanged(w.succeeds)
+	})
+	t.Run("by a person, and the source is replaced", func(t *testing.T) {
+		w := closed(t, "User")
+		w.git("push", "--quiet", "origin", "--delete", branchName)
+		w.replaceSource(w.pin(19, 1), "changed", "2027-02-11T14:00:00Z")
+		w.succeeds()
+		w.expectPull("fix: update PostgreSQL to 19.1")
+		w.expectBranch(w.pin(19, 1), w.pin(20, 0))
+	})
+	t.Run("by a person, after a commit of a person", func(t *testing.T) {
+		w := proposed(t)
+		w.changeBranch()
+		w.closePull("User")
+		w.git("push", "--quiet", "origin", "--delete", branchName)
+		w.succeeds()
+		w.expectPull("fix: update PostgreSQL to 19.1")
 	})
 	t.Run("by a person, and a newer version", func(t *testing.T) {
 		w := closed(t, "User")
@@ -502,6 +528,8 @@ func TestNewMajorGivesOneIssue(t *testing.T) {
 		t.Fatalf("issues = %+v", issues)
 	}
 	// The list has open and closed issues, so a closed one stays closed.
+	w.unchanged(w.succeeds)
+	w.changeGitHub(func(state *gitHub) { state.Issues[0].Title = "Build 21" })
 	w.unchanged(w.succeeds)
 }
 

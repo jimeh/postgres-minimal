@@ -31,8 +31,13 @@ if unexpected="$(grep --extended-regexp --invert-match \
 fi
 
 mkdir /tmp/unpacked
-tar --extract --gzip --file /archive.tar.gz --directory /tmp/unpacked
+tar --extract --same-permissions --gzip --file /archive.tar.gz \
+  --directory /tmp/unpacked
 cd /tmp/unpacked/postgresql
+
+if [[ ! -s COPYRIGHT || ! -s THIRD-PARTY-NOTICES ]]; then
+  fail "a license file is missing"
+fi
 
 if [[ "$(ls bin)" != "$(tr ' ' '\n' <<<"$programs")" ]]; then
   fail "unexpected or missing programs: $(ls bin)"
@@ -49,6 +54,7 @@ if [[ -n "$(find . -perm /6022)" ]]; then
   fail "files that others can write, or with special rights"
 fi
 
+files="$(find . -type f)"
 checked=0
 while read -r file; do
   if ! header="$(readelf --file-header "$file" 2>/dev/null)"; then
@@ -93,7 +99,7 @@ while read -r file; do
   if readelf --section-headers --wide "$file" | grep ' [.]symtab ' >/dev/null; then
     fail "$file is not stripped"
   fi
-done < <(find . -type f)
+done <<<"$files"
 
 if [[ "$checked" -lt 20 ]]; then
   fail "found only $checked ELF files"

@@ -1,3 +1,4 @@
+contrib/tablefunc/tablefunc.c
 src/backend/lib/hyperloglog.c
 src/backend/lib/rbtree.c
 src/backend/optimizer/geqo/geqo_copy.c

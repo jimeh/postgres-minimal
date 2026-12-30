@@ -167,12 +167,13 @@ func (r *repository) merged() (pins, error) {
 	return r.pins(output)
 }
 
-// branchIsOurs checks that this command made every commit that main lacks.
-func (r *repository) branchIsOurs() (bool, error) {
+// isOurs checks that this command made every commit up to this one that main
+// lacks.
+func (r *repository) isOurs(commit string) (bool, error) {
 	if r.bot == "" {
 		return true, nil
 	}
-	emails, err := r.git("log", "--format=%ae%n%ce", r.main+".."+r.branch)
+	emails, err := r.git("log", "--format=%ae%n%ce", r.main+".."+commit)
 	if err != nil {
 		return false, err
 	}
@@ -299,28 +300,43 @@ func (r *repository) openPull() (*pull, error) {
 		branchName, len(found))
 }
 
-// declined checks if a person closed the last pull request without merging it,
-// and it had this title.
-func (r *repository) declined(title string) (bool, error) {
+// closedPull returns the last pull request of the branch if a person closed it
+// without merging it.
+func (r *repository) closedPull() (*pull, error) {
 	var closed []struct {
 		pull
 		MergedAt *string `json:"merged_at"`
 	}
 	if err := r.gh(nil, &closed, "repos/{owner}/{repo}/pulls?state=closed&head="+
 		"{owner}:"+branchName+"&sort=created&direction=desc&per_page=1"); err != nil {
-		return false, err
+		return nil, err
 	}
-	if len(closed) == 0 || closed[0].MergedAt != nil || closed[0].Title != title {
-		return false, nil
+	if len(closed) == 0 || closed[0].MergedAt != nil {
+		return nil, nil
 	}
-	var issue struct {
+	var closing struct {
 		ClosedBy struct {
 			Type string `json:"type"`
 		} `json:"closed_by"`
 	}
-	err := r.gh(nil, &issue,
-		fmt.Sprintf("repos/{owner}/{repo}/issues/%d", closed[0].Number))
-	return issue.ClosedBy.Type == "User", err
+	if err := r.gh(nil, &closing, fmt.Sprintf(
+		"repos/{owner}/{repo}/issues/%d", closed[0].Number)); err != nil {
+		return nil, err
+	}
+	if closing.ClosedBy.Type != "User" {
+		return nil, nil
+	}
+	return &closed[0].pull, nil
+}
+
+// fetchPull returns the last commit of a pull request. GitHub keeps it after
+// the branch is gone.
+func (r *repository) fetchPull(number int) (string, error) {
+	if _, err := r.git("fetch", "--quiet", "--no-tags", "origin",
+		fmt.Sprintf("refs/pull/%d/head", number)); err != nil {
+		return "", err
+	}
+	return r.git("rev-parse", "FETCH_HEAD")
 }
 
 func (r *repository) createPull(title, body string) error {
@@ -352,26 +368,23 @@ func (r *repository) closePull(number int, comment string) error {
 		fmt.Sprintf("repos/{owner}/{repo}/pulls/%d", number))
 }
 
-// issueTitles returns the titles of all issues, open and closed, of the bot.
-func (r *repository) issueTitles() ([]string, error) {
+type issue struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
+// issues returns all issues, open and closed, of the bot.
+func (r *repository) issues() ([]issue, error) {
 	query := "state=all&per_page=100"
 	if r.bot != "" {
 		query += "&creator=" + url.QueryEscape(r.bot)
 	}
-	var pages [][]struct {
-		Title string `json:"title"`
-	}
+	var pages [][]issue
 	if err := r.gh(nil, &pages, "--paginate", "--slurp",
 		"repos/{owner}/{repo}/issues?"+query); err != nil {
 		return nil, err
 	}
-	var titles []string
-	for _, page := range pages {
-		for _, issue := range page {
-			titles = append(titles, issue.Title)
-		}
-	}
-	return titles, nil
+	return slices.Concat(pages...), nil
 }
 
 func (r *repository) createIssue(title, body string) error {

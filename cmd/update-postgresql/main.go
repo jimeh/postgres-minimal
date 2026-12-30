@@ -90,7 +90,7 @@ func (u *updater) run() error {
 	}
 	declined := false
 	if proposal.pull == nil && len(u.updates) > 0 {
-		if declined, err = u.declined(u.title()); err != nil {
+		if declined, err = u.declined(); err != nil {
 			return err
 		}
 	}
@@ -106,7 +106,8 @@ func (u *updater) run() error {
 	}
 	switch {
 	case declined:
-		u.printf("a person closed the pull request for these versions")
+		u.printf("a person closed the pull request for these versions; " +
+			"open it again to continue with it")
 		return nil
 	case proposal.foreign:
 		return u.leaveToPerson(proposal)
@@ -226,12 +227,39 @@ func (u *updater) readProposal(
 		return p, err
 	}
 	p.right = maps.Equal(merged, wanted)
-	ours, err := u.branchIsOurs()
+	ours, err := u.isOurs(u.branch)
 	if err != nil {
 		return p, err
 	}
 	p.foreign = !ours || p.pull != nil && !u.pullIsOurs(p.pull)
 	return p, nil
+}
+
+// declined checks if a person closed the last pull request, which this command
+// made alone, and it had all versions that are ready now. The commit of the
+// pull request says so, because people can change its title and text.
+func (u *updater) declined() (bool, error) {
+	closed, err := u.closedPull()
+	if err != nil || closed == nil || !u.pullIsOurs(closed) {
+		return false, err
+	}
+	head, err := u.fetchPull(closed.Number)
+	if err != nil {
+		return false, err
+	}
+	if ours, err := u.isOurs(head); err != nil || !ours {
+		return false, err
+	}
+	proposed, err := u.pins(head)
+	if err != nil {
+		return false, err
+	}
+	for _, update := range u.updates {
+		if proposed[update.to.major] != update.to {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func (u *updater) leaveToPerson(p proposal) error {
@@ -334,13 +362,21 @@ func (u *updater) newMajors(
 	if len(majors) == 0 {
 		return nil, nil
 	}
-	titles, err := u.issueTitles()
+	issues, err := u.issues()
 	if err != nil {
 		return nil, err
 	}
 	return slices.DeleteFunc(majors, func(major int) bool {
-		return slices.Contains(titles, issueTitle(major))
+		// People can change the title or the text.
+		return slices.ContainsFunc(issues, func(i issue) bool {
+			return i.Title == issueTitle(major) ||
+				strings.Contains(i.Body, releaseNotes(major))
+		})
 	}), nil
+}
+
+func releaseNotes(major int) string {
+	return fmt.Sprintf("https://www.postgresql.org/docs/%d/release.html", major)
 }
 
 func issueTitle(major int) string {
@@ -350,11 +386,10 @@ func issueTitle(major int) string {
 func (u *updater) announce(major int) error {
 	return u.do("open the issue: "+issueTitle(major), func() error {
 		return u.createIssue(issueTitle(major), fmt.Sprintf(
-			"PostgreSQL %d is [published](https://www.postgresql.org/docs/%d/"+
-				"release.html), and this repository does not build it yet. "+
-				"`docs/releasing.md` describes how to add a major version.\n\n"+
-				"This issue is only opened once. Close it if the version is not "+
-				"wanted.", major, major))
+			"PostgreSQL %d is [published](%s), and this repository does not "+
+				"build it yet. `docs/releasing.md` describes how to add a major "+
+				"version.\n\nThis issue is only opened once. Close it if the "+
+				"version is not wanted.", major, releaseNotes(major)))
 	})
 }
 

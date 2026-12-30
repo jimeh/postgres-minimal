@@ -39,7 +39,7 @@ else does.
 
 The release workflow runs on every push to `main`. It looks for pinned versions
 without a published release, builds and tests them again for both architectures,
-and publishes each one on its own. When nothing is missing, it does nothing.
+and publishes one after the other. When nothing is missing, it does nothing.
 
 To try the workflow without publishing, start it by hand from another branch. It
 builds and tests all versions and keeps the files at the run for seven days:
@@ -57,7 +57,8 @@ gh workflow run release.yml --ref main
 ```
 
 It finds what is still missing. It uses the draft that a failed run left, and
-replaces all its files. Some failures need a person:
+replaces all its files. Only a run of the newest commit of `main` publishes, so
+do not start the jobs of an older run again. Some failures need a person:
 
 | Message                                    | What to do                                                                        |
 | ------------------------------------------ | --------------------------------------------------------------------------------- |
@@ -65,7 +66,9 @@ replaces all its files. Some failures need a person:
 | More than one draft                        | Delete the drafts, and start the workflow again                                   |
 | Published, but not immutable               | Enable immutable releases, and raise `BUILD`                                      |
 | Published, but with other files            | An earlier run published it. Raise `BUILD` if its files are wrong                 |
-| A newer version is already published       | Somebody started an old run again. Nothing to do                                  |
+| A newer version is already published       | `main` pins an older version than a release. Pin a newer one                      |
+| Not the newest commit of `main`            | Nothing to do. The run of the newest commit publishes what is missing             |
+| The tag does not point at the commit       | Raise `BUILD`                                                                     |
 
 A broken release cannot be repaired in place. Publish a new build, and say in the
 notes of the old release what is wrong with it.

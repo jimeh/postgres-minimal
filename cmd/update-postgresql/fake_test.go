@@ -71,7 +71,7 @@ const stateFile = "../github.json"
 // gitHub is the state of the fake gh.
 type gitHub struct {
 	Pulls  []fakePull
-	Issues []fakeIssue
+	Issues []issue
 	Writes []string
 	// Fail makes the request that contains it fail.
 	Fail string
@@ -84,12 +84,6 @@ type fakePull struct {
 	// ClosedBy is the type of the account, User or Bot.
 	ClosedBy string
 	Comments []string
-}
-
-type fakeIssue struct {
-	Title  string `json:"title"`
-	Body   string `json:"body"`
-	Author string `json:"-"`
 }
 
 func fakeGH(args []string) (err error) {
@@ -151,10 +145,10 @@ func fakeGH(args []string) (err error) {
 			"creator=example%5Bbot%5D":
 		// Two pages, as GitHub does with many issues.
 		return json.NewEncoder(os.Stdout).Encode(
-			[][]fakeIssue{{{Title: "another issue"}}, state.Issues})
+			[][]issue{{{Title: "another issue"}}, state.Issues})
 	case request == "api --method POST issues":
 		state.Issues = append(state.Issues,
-			fakeIssue{Title: input["title"], Body: input["body"]})
+			issue{Title: input["title"], Body: input["body"]})
 	case request == "api --method POST pulls":
 		if input["head"] != branchName || input["base"] != "main" {
 			return fmt.Errorf("unexpected pull request: %v", input)
@@ -382,6 +376,18 @@ func (w *world) changeGitHub(change func(*gitHub)) {
 	state.Writes = nil
 	change(&state)
 	w.setGitHub(state)
+}
+
+// closePull closes the first pull request without a merge. As on GitHub, its
+// last commit stays available.
+func (w *world) closePull(by string) {
+	w.t.Helper()
+	w.git("fetch", "--quiet", "origin")
+	w.git("push", "--quiet", "origin",
+		"origin/"+branchName+":refs/pull/1/head")
+	w.changeGitHub(func(state *gitHub) {
+		state.Pulls[0].State, state.Pulls[0].ClosedBy = "closed", by
+	})
 }
 
 // branch returns the commit of the update branch, or nothing.

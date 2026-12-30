@@ -58,6 +58,7 @@ expect() {
   fi
 }
 
+files="$(find "$bin" "$root/lib" -type f)"
 while read -r file; do
   libraries="$(ldd "$file")"
   if other="$(grep --extended-regexp --invert-match \
@@ -66,7 +67,7 @@ while read -r file; do
     echo "$file needs other libraries: $other" >&2
     exit 1
   fi
-done < <(find "$bin" "$root/lib" -type f)
+done <<<"$files"
 
 readonly names="SELECT string_agg(name, ',' ORDER BY name) FROM people"
 readonly sorted="Zoe,adam,Émile"

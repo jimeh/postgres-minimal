@@ -65,7 +65,7 @@ for name in $(compgen -A function test_); do
     cd "$temporary/$name/repository"
     export PATH="$scripts/testdata/bin:$PATH"
     export FAKE_GITHUB="$temporary/$name/github" GITHUB_REPOSITORY=owner/name
-    echo '{"next": 100, "compared": "ahead", "releases": [], "tags": {}}' \
+    echo '{"next": 100, "releases": [], "tags": {}}' \
       >"$FAKE_GITHUB/state.json"
     git init --quiet
     "$name"

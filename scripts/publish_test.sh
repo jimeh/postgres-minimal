@@ -11,13 +11,14 @@ release() {
   mv state.new "$FAKE_GITHUB/state.json"
 }
 
-# publish TAG publishes two files from a commit that pins the version.
+# publish TAG publishes three files from a commit that pins the version.
 publish() {
   local major="${1%%.*}"
   pin "$major" "${1%-*}" "${1#*-}"
   mkdir -p files
-  echo archive >files/archive.tar.gz
-  echo sums >files/SHA256SUMS
+  echo x64 >files/x64.tar.gz
+  echo arm64 >files/arm64.tar.gz
+  (cd files && sha256sum -- *.tar.gz >SHA256SUMS)
   git add versions
   git commit --quiet --allow-empty --message change
   "$scripts/publish.sh" "$1" "$(git rev-parse HEAD)" files
@@ -36,7 +37,7 @@ test_publish_first_release() {
   publish 19.0-1
   equal "$(state '.releases[] | [.tag_name, .name, .draft, .immutable,
     .make_latest, (.assets | map(.name) | sort | join(" "))] | @csv')" \
-    '"19.0-1","19.0-1",false,true,"true","SHA256SUMS archive.tar.gz"'
+    '"19.0-1","19.0-1",false,true,"true","SHA256SUMS arm64.tar.gz x64.tar.gz"'
   equal "$(state '.tags["19.0-1"]')" "$(git rev-parse HEAD)"
   equal "$(state '.releases[0].body | contains("docs/release/19.0/")')" true
   equal "$(state '.releases[0].body | contains("Changes since")')" false
@@ -46,10 +47,30 @@ test_publish_wrong_arguments() {
   fails "usage:" "$scripts/publish.sh" 19.0 HEAD files
 }
 
-test_publish_commit_not_on_main() {
-  jq '.compared = "diverged"' "$FAKE_GITHUB/state.json" >state.new
-  mv state.new "$FAKE_GITHUB/state.json"
-  fails "is not on main" publish 19.0-1
+test_publish_old_commit() {
+  FAKE_FAULT=upload-cut-off fails "connection was closed" publish 19.0-1
+  local old
+  old="$(git rev-parse HEAD)"
+  pin 19 19.0 2
+  commit
+  : >"$FAKE_GITHUB/log"
+  fails "is not the newest one of main" "$scripts/publish.sh" 19.0-1 "$old" files
+  equal "$(writes)" 0
+}
+
+test_publish_incomplete_files() {
+  publish 19.0-1
+  pin 19 19.0 2
+  commit
+  : >"$FAKE_GITHUB/log"
+  local again=("$scripts/publish.sh" 19.0-2 "$(git rev-parse HEAD)" files)
+  touch files/other
+  fails "exactly the files of SHA256SUMS" "${again[@]}"
+  rm files/other
+  echo changed >files/x64.tar.gz
+  fails "exactly the files of SHA256SUMS" "${again[@]}"
+  rm files/x64.tar.gz
+  fails "exactly the files of SHA256SUMS" "${again[@]}"
   equal "$(writes)" 0
 }
 
@@ -57,15 +78,16 @@ test_publish_commit_pins_other_version() {
   pin 19 19.1 1
   commit
   mkdir files
-  fails "pins another version" "$scripts/publish.sh" 19.0-1 HEAD files
-  fails "pins another version" "$scripts/publish.sh" 19.1-2 HEAD files
+  fails "pins another version" "$scripts/publish.sh" 19.0-1 "$(git rev-parse HEAD)" files
+  fails "pins another version" "$scripts/publish.sh" 19.1-2 "$(git rev-parse HEAD)" files
   equal "$(writes)" 0
 }
 
 test_publish_again() {
   publish 19.0-1
   : >"$FAKE_GITHUB/log"
-  equal "$(publish 19.0-1)" "19.0-1 is already published with these files"
+  equal "$("$scripts/publish.sh" 19.0-1 "$(git rev-parse HEAD)" files)" \
+    "19.0-1 is already published with these files"
   equal "$(writes)" 0
 }
 
@@ -115,7 +137,7 @@ test_publish_uses_draft() {
   publish 19.0-1
   equal "$(state '.releases | length')" 1
   equal "$(state '.releases[0].assets | map(.name) | sort | join(" ")')" \
-    "SHA256SUMS archive.tar.gz"
+    "SHA256SUMS arm64.tar.gz x64.tar.gz"
   equal "$(state '.releases[0].target_commitish')" "$(git rev-parse HEAD)"
 }
 
@@ -141,6 +163,8 @@ test_publish_wrong_digest() {
 
 test_publish_wrong_tag() {
   FAKE_FAULT=wrong-tag fails "the tag does not point at" publish 19.0-1
+  fails "the tag does not point at" \
+    "$scripts/publish.sh" 19.0-1 "$(git rev-parse HEAD)" files
 }
 
 test_publish_minor_of_older_major_is_not_latest() {

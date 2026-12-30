@@ -37,10 +37,13 @@ Every run compares it with what it should be now:
 - A newer version that is ready replaces an older one, also if the checks of the
   pull request failed.
 - It closes the pull request and deletes the branch when nothing is ready any
-  more. This happens when PostgreSQL withdraws a version, publishes the source
-  again, or has a newer version that is still too young. A comment says why.
-- If a person closed the pull request, it stays closed until there is another
-  version. Open it again to continue with it.
+  more. This happens when PostgreSQL withdraws a version, publishes the same
+  source again, or has a newer version that is still too young. A comment says
+  why.
+- If a person closed the pull request, it stays closed until another version or
+  another source is ready. Open it again to continue with it. This does not count
+  for a pull request with commits of a person: after closing it, the next run
+  opens a new one.
 
 It leaves the work of people alone. If the branch has a commit from somebody
 else, or somebody else opened the pull request, it changes neither. The run fails
@@ -52,7 +55,9 @@ A run reads and checks everything before it changes something. If it fails after
 that, the next run continues. These failures need a person:
 
 - `main` or the branch pins a version with another checksum than the published
-  one. Somebody replaced the source, so find out why before you use it.
+  one. Somebody replaced the source, so find out why before you use it. For the
+  branch, then close the pull request and delete the branch. The new source
+  comes in a new pull request when it is ready.
 - `main` pins a newer version than the published one, so PostgreSQL withdrew it.
 - A person changed the branch, and the versions there are wrong.
 - postgresql.org gives an unexpected answer, such as a release date in the

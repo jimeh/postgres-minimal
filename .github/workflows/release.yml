@@ -43,6 +43,8 @@ jobs:
     if: needs.plan.outputs.majors != '[]'
     strategy:
       fail-fast: false
+      # Each one compares itself with the published releases to find the latest.
+      max-parallel: 1
       matrix:
         major: ${{ fromJSON(needs.plan.outputs.majors) }}
     permissions:
