@@ -1,0 +1,35 @@
+# Guide for agents
+
+This repository builds, tests, and releases small PostgreSQL servers. The
+[README](README.md) explains it to users.
+
+| Path                     | Content                                                                                 |
+| ------------------------ | --------------------------------------------------------------------------------------- |
+| `versions/<major>.env`   | The pinned PostgreSQL versions. No other file has one                                   |
+| `build/`                 | What goes into an archive. `build/linux` has all that needs Linux                       |
+| `scripts/`               | Scripts of CI and releases, with tests in `*_test.sh`                                   |
+| `cmd/update-postgresql/` | The daily update                                                                        |
+| `docs/`                  | [Contents](docs/contents.md), [releases](docs/releasing.md), [updates](docs/updates.md) |
+
+## Tasks
+
+- `mise run check` runs all linters, format checks, and tests of the scripts and
+  the Go code. Run it before you finish.
+- `mise run format` formats all files.
+- `mise run build` and `mise run test` make and test an archive in Docker. Run
+  them after a change in `build/`. They take some minutes, and `BUILD_JOBS`
+  limits the processors.
+- `mise tasks` lists the others.
+
+## Rules
+
+- Merging a change of `VERSION` or `BUILD` publishes an immutable release.
+- The build jobs in CI do not install Mise. Scripts that they run need only
+  Docker, Bash, curl, jq, gh, and coreutils.
+- Pull requests from forks run CI. Never use `pull_request_target`, and never put
+  an untrusted value into a script with `${{ }}`.
+- The update command uses only the standard library.
+- Removing an extension, a program, or a feature of the build breaks databases or
+  applications that use it.
+- Write simple English with complete sentences. Update the document that
+  describes a behavior together with the behavior.

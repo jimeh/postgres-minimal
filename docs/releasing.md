@@ -1,0 +1,107 @@
+# Releases
+
+## Versions
+
+A file in [versions/](../versions) pins each supported major version of
+PostgreSQL. A release is one PostgreSQL version and one build of it, and its tag
+is `<VERSION>-<BUILD>`, such as `19.0-1`.
+
+- Releases say which PostgreSQL they contain, and each major version has its own.
+- `BUILD` starts at 1 for every PostgreSQL version. It goes up when the same
+  source is published again.
+- Releases are immutable. A published version never changes.
+- GitHub marks the highest version as the latest release.
+
+Dependency tools must know that the last number is a build and not a prerelease.
+For [Renovate](https://docs.renovatebot.com/modules/versioning/regex/):
+
+```json
+{
+  "packageRules": [
+    {
+      "matchPackageNames": ["jimeh/postgres-minimal"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)-(?<patch>\\d+)$"
+    }
+  ]
+}
+```
+
+## Publish a release
+
+**Merging a change of a version file into `main` publishes a release.** Nothing
+else does.
+
+- A new minor version of PostgreSQL comes as a pull request, see
+  [updates.md](updates.md). Merge it when its checks have passed.
+- To publish the same PostgreSQL version again, for example after a fix of the
+  build, raise `BUILD` in its version file. Other changes of the build wait for
+  the next version or build.
+
+The release workflow runs on every push to `main`. It looks for pinned versions
+without a published release, builds and tests them again for both architectures,
+and publishes each one on its own. When nothing is missing, it does nothing.
+
+To try the workflow without publishing, start it by hand from another branch. It
+builds and tests all versions and keeps the files at the run for seven days:
+
+```bash
+gh workflow run release.yml --ref my-branch
+```
+
+## Repair a failed release
+
+Fix the cause, and then push to `main` or start the workflow by hand:
+
+```bash
+gh workflow run release.yml --ref main
+```
+
+It finds what is still missing. It uses the draft that a failed run left, and
+replaces all its files. Some failures need a person:
+
+| Message                                    | What to do                                                                        |
+| ------------------------------------------ | --------------------------------------------------------------------------------- |
+| The tag exists without a published release | Raise `BUILD`. GitHub does not allow the tag of a deleted immutable release again |
+| More than one draft                        | Delete the drafts, and start the workflow again                                   |
+| Published, but not immutable               | Enable immutable releases, and raise `BUILD`                                      |
+| Published, but with other files            | An earlier run published it. Raise `BUILD` if its files are wrong                 |
+| A newer version is already published       | Somebody started an old run again. Nothing to do                                  |
+
+A broken release cannot be repaired in place. Publish a new build, and say in the
+notes of the old release what is wrong with it.
+
+## Add a major version
+
+1. Add `versions/<major>.env` with `VERSION`, `BUILD=1`, and the checksum from
+   postgresql.org.
+2. Compare the options of `configure` with the last major version. Turn off new
+   ones that need a library and are on by default.
+3. Look for new code from others in PostgreSQL's source, and add it to
+   `build/notices`. The build only finds files that are gone.
+4. Run `mise run build <major>` and `mise run test <major>`.
+5. Add a test of `pg_upgrade` from every older major version. Today the tests
+   only upgrade a version to itself, because there is only one. CI builds each
+   major version in its own job, so this test needs a job that has both archives.
+6. Update the table in the README.
+
+To stop support for a major version, delete its file. Its releases stay.
+
+## Setup of the repository
+
+Settings:
+
+- Enable immutable releases. Without them, publishing fails.
+- Protect `main`, and require the check `ci`. It is the only one that always
+  runs.
+- Allow only squash merging, with the title of the pull request as the message.
+  Release notes list these titles.
+
+The daily update needs a GitHub App, because CI does not run for pull requests
+that the default token of a workflow opens. Create one, and install it only in
+this repository:
+
+- Permissions: read and write for contents, issues, and pull requests.
+- The variable `RELEASE_BOT_CLIENT_ID` has its client ID, and the secret
+  `RELEASE_BOT_PRIVATE_KEY` has its private key.
+
+Releases do not need the App.

@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A waiting run can be replaced by a newer one, which then does its work too.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      majors: ${{ steps.majors.outputs.majors }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: majors
+        name: Find the versions without a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            majors="$(scripts/release-plan.sh)"
+          else
+            # A dry run: build everything, publish nothing.
+            majors="$(scripts/changed-majors.sh)"
+          fi
+          echo "majors=$majors" | tee -a "$GITHUB_OUTPUT"
+
+  release:
+    name: PostgreSQL ${{ matrix.major }}
+    needs: plan
+    if: needs.plan.outputs.majors != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ${{ fromJSON(needs.plan.outputs.majors) }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: $/.github/workflows/release-version.yml
+    with:
+      major: ${{ matrix.major }}

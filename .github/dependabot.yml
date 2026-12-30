@@ -1,0 +1,32 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci(deps)"
+
+  - package-ecosystem: docker
+    directory: "/build/linux"
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      images:
+        patterns: ["*"]
+    ignore:
+      # A newer major version of these has a newer glibc, and the archives must
+      # keep working with the old one.
+      - dependency-name: almalinux
+        update-types: ["version-update:semver-major"]
+      - dependency-name: debian
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: "build(deps)"

@@ -1,3 +1,110 @@
 # postgres-minimal
 
-Small, self-contained PostgreSQL server builds.
+Small, self-contained PostgreSQL servers for Linux, built from the official
+source. Unpack an archive anywhere and run `bin/initdb` and `bin/postgres`. There
+is nothing to install, and it needs no root.
+
+They are for applications that bring their own database server, and for tests.
+
+## What is inside
+
+- The server, `initdb`, and all files that they need.
+- `psql`, `pg_ctl`, and the tools for backups and upgrades.
+- Ten extensions, such as `pg_trgm`, `hstore`, and `pg_stat_statements`.
+
+An archive has about 7 MB and unpacks to about 20 MB. Everything that needs
+another library is left out, such as TLS and ICU. [docs/contents.md](docs/contents.md)
+has the full list and the reasons.
+
+## Requirements
+
+Linux on x64 or arm64 with glibc 2.28 or newer, such as Debian 10, Ubuntu 20.04,
+RHEL 8, or any later version. Alpine and other systems with musl do not work.
+
+## Supported versions
+
+| PostgreSQL | Archives                                                    |
+| ---------- | ----------------------------------------------------------- |
+| 19         | `postgresql-19.<minor>-<build>-linux-<x64 or arm64>.tar.gz` |
+
+A release has one PostgreSQL version and one build of it: `19.0-1` is the first
+build of PostgreSQL 19.0. New minor versions usually follow some days after
+PostgreSQL publishes them.
+
+## Download
+
+```bash
+release=19.0-1
+archive="postgresql-$release-linux-x64.tar.gz"
+url="https://github.com/jimeh/postgres-minimal/releases/download/$release"
+curl --fail --location --remote-name-all "$url/$archive" "$url/SHA256SUMS"
+sha256sum --check --ignore-missing SHA256SUMS
+tar -xzf "$archive"
+```
+
+`SHA256SUMS` finds a broken download. The [GitHub CLI](https://cli.github.com)
+also proves that this repository published the file, and that its release
+workflow built it:
+
+```bash
+gh release verify-asset "$release" "$archive" --repo jimeh/postgres-minimal
+gh attestation verify "$archive" --repo jimeh/postgres-minimal
+```
+
+## Use
+
+This starts a server that only listens on a socket in its data directory, and
+only accepts the user who started it:
+
+```bash
+postgresql/bin/initdb --pgdata data --auth-local peer --auth-host reject \
+  --encoding UTF8 --locale C \
+  --locale-provider builtin --builtin-locale C.UTF-8
+postgresql/bin/postgres -D data -c listen_addresses= \
+  -c unix_socket_directories="$PWD/data"
+```
+
+In another terminal:
+
+```bash
+postgresql/bin/psql --host "$PWD/data" postgres
+```
+
+PostgreSQL refuses to run as root. The built-in locale `C.UTF-8` gives the same
+results on every system. Locales of the operating system also work, but their
+sort order can change with an update of the system, and that breaks indexes.
+
+A new minor version uses the same data directory: stop the server, replace the
+`postgresql` directory, and start it again. A new major version needs
+[`pg_upgrade`](https://www.postgresql.org/docs/current/pgupgrade.html), with the
+programs of both versions.
+
+## Build it yourself
+
+This needs Docker, Bash, and curl. The archive is for the architecture of the
+machine:
+
+```bash
+build/linux/build.sh 19
+build/linux/test.sh 19
+```
+
+The result is in `dist/`. `BUILD_JOBS=2` limits the build to two processors.
+[Mise](https://mise.jdx.dev) installs the tools for development: `mise run setup`,
+and then `mise run check` before a pull request.
+
+More documents:
+
+- [Contents of the archives](docs/contents.md)
+- [Releases](docs/releasing.md)
+- [Updates of PostgreSQL](docs/updates.md)
+
+## License
+
+The scripts in this repository have the [MIT license](LICENSE). The archives
+contain PostgreSQL, which has the
+[PostgreSQL License](https://www.postgresql.org/about/licence/). It is in the
+file `COPYRIGHT` of each archive, and `THIRD-PARTY-NOTICES` has the terms of code
+from others inside PostgreSQL.
+
+This is not a project of the PostgreSQL Global Development Group.

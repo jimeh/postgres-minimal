@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Every push to main has its own group, so only a pull request cancels its
+# earlier run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      majors: ${{ steps.majors.outputs.majors }}
+    env:
+      # Never change the committed lockfile.
+      MISE_LOCKED: "true"
+      # The first parent of the merge commit is the base of a pull request.
+      BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          add_shims_to_path: false
+          version: 2026.12.12
+          cache_save: ${{ github.event_name != 'pull_request' }}
+      - run: mise run check
+      - name: Compare the version files with the base
+        if: github.event_name == 'pull_request'
+        run: scripts/check-versions.sh "$BASE"
+      - id: majors
+        name: Find the major versions to build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          majors="$(scripts/changed-majors.sh "$BASE")"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # The release workflow builds these.
+            releasing="$(scripts/release-plan.sh)"
+            majors="$(jq --compact-output --argjson releasing "$releasing" \
+              '. - $releasing' <<<"$majors")"
+          fi
+          echo "majors=$majors" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: PostgreSQL ${{ matrix.major }}
+    needs: check
+    if: needs.check.outputs.majors != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ${{ fromJSON(needs.check.outputs.majors) }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/build.yml
+    with:
+      major: ${{ matrix.major }}
+
+  # The only required check. The others can be skipped or change their names.
+  ci:
+    needs: [check, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          CHECK: ${{ needs.check.result }}
+          BUILD: ${{ needs.build.result }}
+          MAJORS: ${{ needs.check.outputs.majors }}
+        run: |
+          echo "check: $CHECK, build: $BUILD, major versions: $MAJORS"
+          [[ "$CHECK" == success ]]
+          [[ "$BUILD" == success ||
+            ("$BUILD" == skipped && "$MAJORS" == "[]") ]]

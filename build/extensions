@@ -1,0 +1,10 @@
+btree_gin
+btree_gist
+citext
+hstore
+intarray
+ltree
+pg_stat_statements
+pg_trgm
+tablefunc
+unaccent
