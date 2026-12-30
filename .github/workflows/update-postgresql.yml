@@ -17,6 +17,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # Has the variable and the secret of the GitHub App. docs/releasing.md
+    # describes its settings.
+    environment: update-postgresql
     permissions:
       contents: read
     env:

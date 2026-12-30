@@ -13,7 +13,7 @@ mise run update:postgresql
 ```
 
 The daily run needs the
-[GitHub App of this repository](releasing.md#setup-of-the-repository).
+[GitHub App and its environment](releasing.md#setup-of-the-repository).
 
 ## When a version is ready
 

@@ -114,8 +114,22 @@ Releases need these settings:
 The daily update also needs a GitHub App, because CI does not run for pull requests
 that the default token of a workflow opens:
 
-1. Create a GitHub App with read and write permission for contents, issues, and
-   pull requests.
-2. Install it only in this repository.
-3. Set the variable `RELEASE_BOT_CLIENT_ID` to its client ID, and the secret
-   `RELEASE_BOT_PRIVATE_KEY` to its private key.
+1. Use a GitHub App that you have, or create one. It needs read and write
+   permission for contents, issues, and pull requests. Other permissions do no
+   harm, because the workflow asks only for these.
+2. Install the App in this repository. It can be installed in others too, because
+   the token of the workflow is only for this one.
+3. Create the environment `update-postgresql` in the settings of the repository:
+   - Limit it to selected branches, and add only the branch `main`. The private key
+     works for every repository that has the App, so no other branch may read it.
+   - Do not add required reviewers or a wait timer, or the daily run waits for
+     them.
+4. In this environment, set the variable `RELEASE_BOT_CLIENT_ID` to the client ID of
+   the App, and the secret `RELEASE_BOT_PRIVATE_KEY` to a private key of it. Do not
+   set them for the whole repository.
+
+Create the environment before the workflow runs for the first time. Otherwise
+GitHub creates it without the limit to `main`. In a private repository, this needs
+GitHub Pro or Team.
+
+Releases need neither the App nor the environment.
