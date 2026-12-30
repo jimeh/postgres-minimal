@@ -5,9 +5,13 @@ module.exports = {
   requireConfig: "optional",
   branchPrefix: "update-tools/",
   enabledManagers: ["mise", "custom.regex"],
+  // Without this, a run that stops early passes.
+  exitCodeForErrors: true,
+  // The last step of the workflow reads this.
+  reportType: "file",
+  reportPath: "/tmp/renovate-report.json",
   // There is no schedule here, because GitHub often starts a workflow hours
   // late, and a run outside the schedule would do nothing.
-  minimumReleaseAge: "7 days",
   prCreation: "immediate",
   semanticCommits: "enabled",
   semanticCommitType: "ci",
@@ -49,6 +53,7 @@ module.exports = {
     {
       matchManagers: ["custom.regex"],
       groupName: "Mise and Renovate",
+      minimumReleaseAge: "7 days",
       separateMajorMinor: false,
     },
     {

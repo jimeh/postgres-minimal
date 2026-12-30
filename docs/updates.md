@@ -126,7 +126,8 @@ up to two pull requests, from branches that begin with `update-tools/`:
   is in several files, and must be the same in all of them, because an older Mise
   cannot always read the lockfile of a newer one.
 
-Every version waits seven days. Neither pull request changes an archive, so merging
+Every version waits seven days, unless Mise cannot find the day of its release. The
+workflow fails if Renovate has a problem or only a warning. Neither pull request changes an archive, so merging
 them does not publish a release. Dependabot updates the actions and the container
 images.
 

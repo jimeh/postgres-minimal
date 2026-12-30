@@ -67,13 +67,15 @@ equal() {
 temporary="$(mktemp -d)"
 trap 'rm -rf "$temporary"' EXIT
 # A Git hook sets some of these, and they would point the tests at this
-# repository.
-# shellcheck disable=SC2046 # They are names of variables.
-unset $(git rev-parse --local-env-vars)
+# repository. The other settings of the person who runs the tests do not apply
+# either.
+unset "${!GIT_@}"
 export GIT_CONFIG_GLOBAL="$temporary/gitconfig" GIT_CONFIG_NOSYSTEM=1
 git config --global user.name test
 git config --global user.email test@example.com
 git config --global init.defaultBranch main
+git config --global core.excludesFile /dev/null
+git config --global core.attributesFile /dev/null
 
 # run TEST leaves its output, and the file "passed" if there was no error.
 run() {

@@ -45,3 +45,14 @@ jobs:
           configurationFile: .github/renovate.config.js
           renovate-version: 45.49.3
           token: ${{ steps.app-token.outputs.token }}
+      # Renovate only warns about other failures, for example of "mise lock".
+      # These are the two statuses of a repository that it works on.
+      - name: Fail if Renovate had a problem
+        run: |
+          jq '{problems, repositories: (.repositories | map_values(
+            {status, problems}))}' /tmp/renovate-report.json
+          jq --exit-status '
+            ([.repositories[].status] | inside(["onboarded", "activated"])
+              and length == 1) and
+            ([.problems, .repositories[].problems] | add) == []' \
+            /tmp/renovate-report.json
