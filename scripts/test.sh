@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs every function test_* in scripts/*_test.sh, each in a new directory with
-# its own Git repository and fake gh.
+# its own Git repository and fake gh. With NAME, only those that begin with
+# test_NAME. Four run at the same time.
 
 set -euo pipefail
 
@@ -67,34 +68,48 @@ git config --global init.defaultBranch main
 # A Git hook sets these, and they would point the tests at this repository.
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
 
-count=0
-failed=0
-for name in $(compgen -A function test_); do
-  mkdir -p "$temporary/$name/repository" "$temporary/$name/github"
+# run TEST prints the result, and leaves the file "passed" if there was no error.
+run() {
+  local directory="$temporary/$1" status
+  mkdir -p "$directory/repository" "$directory/github"
   # Not in a condition, because Bash ignores errexit there.
   set +e
   (
     set -euo pipefail
-    cd "$temporary/$name/repository"
+    cd "$directory/repository"
     export PATH="$scripts/testdata/bin:$PATH"
-    export FAKE_GITHUB="$temporary/$name/github" GITHUB_REPOSITORY=owner/name
+    export FAKE_GITHUB="$directory/github" GITHUB_REPOSITORY=owner/name
     echo '{"next": 100, "releases": [], "tags": {}}' \
       >"$FAKE_GITHUB/state.json"
     git init --quiet
     libraries
-    "$name"
-  ) >"$temporary/output" 2>&1
+    "$1"
+  ) >"$directory/output" 2>&1
   status=$?
   set -e
-  count=$((count + 1))
   if [[ "$status" -eq 0 ]]; then
-    echo "ok $name"
+    touch "$directory/passed"
+    echo "ok $1"
   else
-    failed=$((failed + 1))
-    echo "FAILED $name"
-    sed 's/^/    /' "$temporary/output"
+    # In one piece, so that the output of other tests does not come between.
+    printf 'FAILED %s\n%s\n' "$1" "$(sed 's/^/    /' "$directory/output")"
+  fi
+}
+
+mapfile -t tests < <(compgen -A function "test_${1:-}")
+for index in "${!tests[@]}"; do
+  if [[ "$index" -ge 4 ]]; then
+    wait -n || true
+  fi
+  run "${tests[index]}" &
+done
+wait
+
+passed=0
+for name in "${tests[@]}"; do
+  if [[ -f "$temporary/$name/passed" ]]; then
+    passed=$((passed + 1))
   fi
 done
-
-echo "$count tests, $failed failed"
-[[ "$count" -gt 0 && "$failed" -eq 0 ]]
+echo "${#tests[@]} tests, $((${#tests[@]} - passed)) failed"
+[[ "${#tests[@]}" -gt 0 && "$passed" -eq "${#tests[@]}" ]]

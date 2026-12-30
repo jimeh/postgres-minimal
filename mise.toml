@@ -1,5 +1,7 @@
 [settings]
 lockfile = true
+# As in .github/dependabot.yml.
+minimum_release_age = "7d"
 
 [settings.task]
 run_auto_install = true
@@ -35,7 +37,7 @@ description = "Test the update command"
 run = "go test ./..."
 
 [tasks."test:scripts"]
-description = "Test the scripts of CI and releases"
+description = "Test the scripts of CI and releases, or only the tests that begin with a name such as publish"
 run = "scripts/test.sh"
 
 [tasks.lint]
@@ -48,7 +50,8 @@ run = "golangci-lint run"
 
 [tasks."lint:shell"]
 description = "Lint shell scripts"
-run = "shellcheck build/linux/*.sh scripts/*.sh"
+# shfmt finds the same scripts that it formats, also those without .sh.
+run = "shellcheck $(shfmt --find build scripts)"
 
 [tasks."lint:docker"]
 description = "Lint Dockerfiles"
