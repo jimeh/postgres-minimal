@@ -1,22 +1,42 @@
+<div align="center">
+
 # postgres-minimal
 
-Small, self-contained PostgreSQL servers for Linux, built from the official
-source. Unpack an archive anywhere and run `bin/initdb` and `bin/postgres`. There
-is nothing to install, and it needs no root.
+**Small, self-contained PostgreSQL servers for Linux.**
 
-They are for applications that bring their own database server, and for tests.
+[![GitHub Release](https://img.shields.io/github/v/release/jimeh/postgres-minimal?logo=github&label=Release)](https://github.com/jimeh/postgres-minimal/releases/latest)
+[![PostgreSQL 19](https://img.shields.io/badge/PostgreSQL-19-4169e1?logo=postgresql&logoColor=white)](#supported-versions)
+[![GitHub Issues](https://img.shields.io/github/issues/jimeh/postgres-minimal?logo=github&label=Issues)](https://github.com/jimeh/postgres-minimal/issues)
+[![GitHub Pull Requests](https://img.shields.io/github/issues-pr/jimeh/postgres-minimal?logo=github&label=PRs)](https://github.com/jimeh/postgres-minimal/pulls)
+[![License](https://img.shields.io/github/license/jimeh/postgres-minimal?label=License)](https://github.com/jimeh/postgres-minimal/blob/main/LICENSE)
+
+</div>
+
+postgres-minimal compiles PostgreSQL from the official source, and publishes it
+as one archive for each architecture. Unpack it into any directory, and run it
+from there:
+
+```bash
+tar -xzf postgresql-19.0-1-linux-x64.tar.gz
+postgresql/bin/initdb --pgdata data
+postgresql/bin/postgres -D data
+```
+
+There is nothing to install, and it needs no root. It is for applications that
+bring their own database server, and for tests.
 
 ## What is inside
 
 - The server, `initdb`, and all files that they need.
-- `psql`, `pg_ctl`, and the tools for backups and upgrades.
+- `psql`, `pg_ctl`, and the tools for dumps, backups, replicas, and upgrades.
 - The extensions that come with PostgreSQL, such as `pg_trgm`, `pgcrypto`,
   `postgres_fdw`, and `pg_stat_statements`.
 - TLS with OpenSSL, and compression with lz4, zstd, and zlib.
 
-An archive has about 14 MB and unpacks to about 37 MB. It has all libraries that
-it needs, except glibc. ICU, JIT compilation, and languages such as Python are
-left out. [docs/contents.md](docs/contents.md) has the full list and the reasons.
+An archive has about 16 MB and unpacks to about 42 MB. It has all
+libraries that it needs, except glibc. ICU, JIT compilation, and languages such as
+Python are left out. [Contents of the archives](docs/contents.md) has the full
+list and the reasons.
 
 ## Requirements
 
@@ -36,6 +56,10 @@ PostgreSQL publishes them. A fix in one of the libraries gives a new build, such
 
 ## Download
 
+Choose a version from the
+[releases](https://github.com/jimeh/postgres-minimal/releases). For arm64, replace
+`x64`:
+
 ```bash
 release=19.0-1
 archive="postgresql-$release-linux-x64.tar.gz"
@@ -45,19 +69,20 @@ sha256sum --check --ignore-missing SHA256SUMS
 tar -xzf "$archive"
 ```
 
-`SHA256SUMS` finds a broken download. The [GitHub CLI](https://cli.github.com)
-also proves that this repository published the file, and that its release
-workflow built it:
+`SHA256SUMS` finds a broken download. To prove that this repository published the
+file, and that its release workflow built it, use the
+[GitHub CLI](https://cli.github.com):
 
 ```bash
 gh release verify-asset "$release" "$archive" --repo jimeh/postgres-minimal
 gh attestation verify "$archive" --repo jimeh/postgres-minimal
 ```
 
-## Use
+## Start a server
 
-This starts a server that only listens on a socket in its data directory, and
-only accepts the user who started it:
+PostgreSQL refuses to run as root, so use an ordinary user. This server only
+listens on a socket in its data directory, and only accepts the user who started
+it:
 
 ```bash
 postgresql/bin/initdb --pgdata data --auth-local peer --auth-host reject \
@@ -67,20 +92,23 @@ postgresql/bin/postgres -D data -c listen_addresses= \
   -c unix_socket_directories="$PWD/data"
 ```
 
-In another terminal:
+Connect to it from another terminal, in the same directory:
 
 ```bash
 postgresql/bin/psql --host "$PWD/data" postgres
 ```
 
-PostgreSQL refuses to run as root. The built-in locale `C.UTF-8` gives the same
-results on every system. Locales of the operating system also work, but their
-sort order can change with an update of the system, and that breaks indexes.
+The built-in locale `C.UTF-8` gives the same results on every system. Locales of
+the operating system also work, but their sort order can change with an update of
+the system, and that breaks indexes.
 
-A new minor version uses the same data directory: stop the server, replace the
-`postgresql` directory, and start it again. A new major version needs
-[`pg_upgrade`](https://www.postgresql.org/docs/current/pgupgrade.html), with the
-programs of both versions.
+## Update a server
+
+- **A new minor version or build** uses the same data directory. Stop the server,
+  replace the `postgresql` directory, and start the server again.
+- **A new major version** needs
+  [`pg_upgrade`](https://www.postgresql.org/docs/current/pgupgrade.html), with the
+  programs of both versions.
 
 ## Build it yourself
 
@@ -93,14 +121,18 @@ build/linux/test.sh 19
 ```
 
 The result is in `dist/`. `BUILD_JOBS=2` limits the build to two processors.
-[Mise](https://mise.jdx.dev) installs the tools for development: `mise run setup`,
-and then `mise run check` before a pull request.
 
-More documents:
+To work on this repository, install [Mise](https://mise.jdx.dev). `mise run setup`
+installs the other tools, and `mise run check` runs all checks before a pull
+request.
 
-- [Contents of the archives](docs/contents.md)
-- [Releases](docs/releasing.md)
-- [Updates of PostgreSQL and the libraries](docs/updates.md)
+## Documents
+
+- [Contents of the archives](docs/contents.md): programs, extensions, libraries,
+  and what is left out.
+- [Releases](docs/releasing.md): version numbers, and how to publish.
+- [Updates of PostgreSQL and the libraries](docs/updates.md): what the daily check
+  does.
 
 ## License
 

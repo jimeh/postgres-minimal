@@ -2,16 +2,24 @@
 
 The command [cmd/update-postgresql](../cmd/update-postgresql) runs every day. It
 opens a pull request when PostgreSQL has a new minor version, or a library in the
-archives has a new version. It never merges.
+archives has a new version. It never merges. A person reviews and merges the pull
+request, and that publishes a release.
+
+To see what the command would do now, without any change, log in with the GitHub
+CLI and run:
 
 ```bash
 mise run update:postgresql
 ```
 
-prints what it would do now, and changes nothing. This needs the GitHub CLI with
-a login.
+The daily run needs the
+[GitHub App of this repository](releasing.md#setup-of-the-repository).
 
 ## When a version is ready
+
+Every version waits three days. The option `-min-age-days` changes this number.
+
+### PostgreSQL
 
 - The latest versions and the days of their releases come from
   <https://www.postgresql.org/versions.json>.
@@ -23,8 +31,6 @@ a login.
 
 The dates on the download server do not count as the release, because PostgreSQL
 uploads its files some days earlier, and does not release all of them.
-
-`-min-age-days` changes the three days.
 
 ### Libraries
 
@@ -39,8 +45,8 @@ repository on GitHub, the tag of the release, and the checksum of the source.
   support. To move to another one, change its line by hand. The support of 3.5
   ends on 8 April 2030.
 - A new version of a library gives every major version of PostgreSQL a higher
-  `BUILD`, so that a security fix does not wait for the next PostgreSQL. A check of
-  pull requests requires this too.
+  `BUILD`, so that a security fix does not wait for the next PostgreSQL. CI requires
+  this too.
 
 ## The pull request
 
@@ -68,14 +74,15 @@ It leaves the work of people alone. If the branch has a commit from somebody
 else, or somebody else opened the pull request, it changes neither. The run fails
 if they do not propose the right versions.
 
-The settings of the repository ask for a branch that is up to date with `main`.
-Use "Update branch" only right before merging, because it adds a commit of a
-person.
+The settings of the repository require a branch that is up to date with `main`.
+Use "Update branch" only right before merging. It adds a commit of a person, so the
+command does not change the branch after that.
 
 ## When a run fails
 
 A run reads and checks everything before it changes something. If it fails after
-that, the next run continues. These failures need a person:
+that, for example because GitHub does not answer, the next run continues. These
+failures need a person:
 
 - `main` or the branch pins a version with another checksum than the published
   one. Somebody replaced the source, so find out why before you use it. For the
@@ -99,8 +106,8 @@ issue. [releasing.md](releasing.md#add-a-major-version) describes how to add it.
 
 GitHub disables scheduled workflows in a public repository after 60 days without
 activity, and sends a mail before. PostgreSQL has new minor versions about every
-three months, so this can happen. Enable the workflow again on its page below
-"Actions", or with:
+three months, so this can happen. To enable the workflow again, use its page below
+"Actions" or this command:
 
 ```bash
 gh workflow enable update-postgresql.yml

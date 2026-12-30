@@ -1,12 +1,15 @@
 # Releases
 
+The first section explains the version numbers. The others are for maintainers of
+this repository.
+
 ## Versions
 
 A file in [versions/](../versions) pins each supported major version of
 PostgreSQL. A release is one PostgreSQL version and one build of it, and its tag
 is `<VERSION>-<BUILD>`, such as `19.0-1`.
 
-- Releases say which PostgreSQL they contain, and each major version has its own.
+- Each major version of PostgreSQL has its own releases.
 - `BUILD` starts at 1 for every PostgreSQL version. It goes up when the same
   source is published again.
 - Releases are immutable. A published version never changes.
@@ -34,12 +37,13 @@ else does.
 - A new minor version of PostgreSQL comes as a pull request, see
   [updates.md](updates.md). Merge it when its checks have passed.
 - To publish the same PostgreSQL version again, for example after a fix of the
-  build, raise `BUILD` in its version file. A new version of a library needs this,
-  and other changes of the build wait for the next version or build.
+  build, raise `BUILD` in its version file. A pull request with a new version of a
+  library must do this. Other changes of the build can wait for the next version.
 
 The release workflow runs on every push to `main`. It looks for pinned versions
 without a published release, builds and tests them again for both architectures,
-and publishes one after the other. When nothing is missing, it does nothing.
+and publishes one after the other. When nothing is missing, it does nothing. Do not
+merge anything else until it is done, see below.
 
 To try the workflow without publishing, start it by hand from another branch. It
 builds and tests all versions and keeps the files at the run for seven days:
@@ -50,7 +54,8 @@ gh workflow run release.yml --ref my-branch
 
 ## Repair a failed release
 
-Fix the cause, and then push to `main` or start the workflow by hand:
+Fix the cause. If the fix is not a change in `main`, which starts the workflow
+again, start it by hand:
 
 ```bash
 gh workflow run release.yml --ref main
@@ -88,29 +93,28 @@ notes of the old release what is wrong with it.
 5. Add a test of `pg_upgrade` from every older major version. Today the tests
    only upgrade a version to itself, because there is only one. CI builds each
    major version in its own job, so this test needs a job that has both archives.
-6. Update the table in the README.
+6. Update the table and the badge in the README.
 
 To stop support for a major version, delete its file. Its releases stay.
 
 ## Setup of the repository
 
-Settings:
+Releases need these settings:
 
-- Enable immutable releases. Without them, publishing fails.
-- Protect `main`, and require the check `ci`. It is the only one that always
-  runs. Also require branches to be up to date before merging. Otherwise two pull
-  requests can raise `BUILD` to the same number, and the second one gives no
-  release. CI fails on `main` if that happens to a library. Raise `BUILD` again
-  then.
-- Allow only squash merging, with the title of the pull request as the message.
-  Release notes list these titles.
+1. Enable immutable releases. Without them, publishing fails.
+2. Allow only squash merging, with the title of the pull request as the message.
+   Release notes list these titles.
+3. Protect `main`:
+   - Require the check `ci`. It is the only one that always runs.
+   - Require branches to be up to date before merging. Otherwise two pull requests
+     can raise `BUILD` to the same number, and the second one gives no release. CI
+     fails on `main` if that happens to a library. Then raise `BUILD` again.
 
-The daily update needs a GitHub App, because CI does not run for pull requests
-that the default token of a workflow opens. Create one, and install it only in
-this repository:
+The daily update also needs a GitHub App, because CI does not run for pull requests
+that the default token of a workflow opens:
 
-- Permissions: read and write for contents, issues, and pull requests.
-- The variable `RELEASE_BOT_CLIENT_ID` has its client ID, and the secret
-  `RELEASE_BOT_PRIVATE_KEY` has its private key.
-
-Releases do not need the App.
+1. Create a GitHub App with read and write permission for contents, issues, and
+   pull requests.
+2. Install it only in this repository.
+3. Set the variable `RELEASE_BOT_CLIENT_ID` to its client ID, and the secret
+   `RELEASE_BOT_PRIVATE_KEY` to its private key.
