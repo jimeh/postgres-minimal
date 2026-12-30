@@ -5,6 +5,11 @@
 set -euo pipefail
 
 base="${1:-}"
+if [[ -n "$base" ]] &&
+  ! git rev-parse --quiet --verify "$base^{commit}" >/dev/null; then
+  echo "there is no commit $base to compare with" >&2
+  exit 1
+fi
 failed=0
 
 fail() {

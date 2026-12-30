@@ -26,7 +26,9 @@ type updater struct {
 	minAge  time.Duration
 	apply   bool
 	updates []update
-	out     io.Writer
+	// problems need a person, but do not stop the other updates.
+	problems []error
+	out      io.Writer
 }
 
 // update is a version that is ready.
@@ -67,8 +69,13 @@ func main() {
 	}
 }
 
-// run reads and checks the whole state first, and only then changes something.
 func (u *updater) run() error {
+	err := u.update()
+	return errors.Join(append(u.problems, err)...)
+}
+
+// update reads and checks the whole state first, and only then changes something.
+func (u *updater) update() error {
 	if err := u.fetch(); err != nil {
 		return err
 	}
@@ -218,8 +225,10 @@ func (u *updater) findLibraryUpdates(
 			continue
 		}
 		if !digestFormat.MatchString(latest.sha256) {
-			return nil, fmt.Errorf("%s has no source file with a checksum on "+
-				"GitHub; a person has to look", latest)
+			u.problems = append(u.problems, fmt.Errorf("%s has no source file "+
+				"with a checksum on GitHub; %s stays until it has one, or until "+
+				"there is a newer version", latest, current.version()))
+			continue
 		}
 		u.printf("%s is ready and replaces %s", latest, current.version())
 		changed = true
@@ -409,6 +418,9 @@ func closingReasons(
 		latest := libraries[old.name].latest(old)
 		until := waiting[old.name].Format("2006-01-02 15:04 MST")
 		switch {
+		case waiting[old.name].IsZero() && !digestFormat.MatchString(latest.sha256):
+			reasons = append(reasons, fmt.Sprintf(
+				"%s replaces %s, and it has no source file.", latest, old.version()))
 		case waiting[old.name].IsZero():
 			reasons = append(reasons, fmt.Sprintf(
 				"%s is not published any more, or `main` has a newer one.", old))

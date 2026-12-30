@@ -33,7 +33,8 @@ repository on GitHub, the tag of the release, and the checksum of the source.
 
 - Versions, dates, and checksums come from the releases on GitHub. A version is
   ready three days after its release, or after the last change of its file. If the
-  file or its checksum is missing then, the run fails.
+  file or its checksum is missing then, the archives keep the older version. The
+  run proposes everything else, and then fails, so that somebody notices.
 - OpenSSL stays on its branch, such as 3.5, because only some branches have long
   support. To move to another one, change its line by hand. The support of 3.5
   ends on 8 April 2030.
@@ -67,6 +68,10 @@ It leaves the work of people alone. If the branch has a commit from somebody
 else, or somebody else opened the pull request, it changes neither. The run fails
 if they do not propose the right versions.
 
+The settings of the repository ask for a branch that is up to date with `main`.
+Use "Update branch" only right before merging, because it adds a commit of a
+person.
+
 ## When a run fails
 
 A run reads and checks everything before it changes something. If it fails after
@@ -78,7 +83,8 @@ that, the next run continues. These failures need a person:
   comes in a new pull request when it is ready.
 - `main` pins a version that is not published any more.
 - The newest version of a library has no source file with the usual name, or no
-  checksum.
+  checksum. Other updates go on. A later version can have the file again, or ask
+  the project for it.
 - A person changed the branch, and the versions there are wrong.
 - postgresql.org gives an unexpected answer, such as a release date in the
   future.

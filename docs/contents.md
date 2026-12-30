@@ -56,7 +56,8 @@ The archives have OpenSSL 3.5, a version with long support. **Its support ends o
 - **Two copies.** `libpq.so.5` has one inside, which is invisible for the
   application that loads it. So the application can use another OpenSSL at the same
   time, also if that one is a part of its program, as in Node.js. An application
-  must not pass the result of `PQsslStruct` to its own OpenSSL.
+  must not pass the results of `PQgetssl` and `PQsslStruct` to its own OpenSSL.
+  `PQsslAttribute` gives the details of a connection instead.
 - **Its own names.** The server, its extensions, and the programs use the
   libraries in `lib/`. They are called `libcrypto-postgres-minimal.so.3` and
   `libssl-postgres-minimal.so.3`, and their functions have a version of their own.
@@ -126,7 +127,7 @@ extensions, run against every archive. The TAP tests of PostgreSQL do not run,
 because they need Perl modules and programs that the archives do not have. Every
 archive is also used on Debian 10, AlmaLinux 8, and a new Fedora, without a
 network and with a read-only file system. That covers every compression, TLS with
-certificates, and an application that has an OpenSSL of its own.
+certificates, and an application that has functions with the names of OpenSSL.
 
 ## Sizes
 

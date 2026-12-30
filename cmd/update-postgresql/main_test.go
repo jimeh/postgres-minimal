@@ -491,8 +491,26 @@ func TestNewLibrary(t *testing.T) {
 			w.unchanged(w.succeeds)
 			w.now = at("2027-02-14T12:00:00Z")
 			w.unchanged(func() { w.failsWith("zstd 1.6.2 has no source file") })
+
+			// Other updates do not wait for it.
+			w.publish(19, 1, "2027-02-10")
+			w.release(openSSL, "openssl-3.5.2", "2027-02-10T12:00:00Z")
+			w.failsWith("zstd 1.6.2 has no source file")
+			w.expectPull("fix: update PostgreSQL to 19.1, OpenSSL to 3.5.2")
+			w.expectBranch(w.pin(19, 1), second(w.pin(20, 0)))
+			w.expectLibraries("openssl-3.5.2", "v1.6.0")
 		})
 	}
+	t.Run("is superseded by a version without a file", func(t *testing.T) {
+		w := proposed(t)
+		w.release(openSSL, "openssl-3.5.11", "2027-02-11T12:00:00Z")
+		w.changeGitHub(func(state *gitHub) {
+			release := &state.Releases["example/openssl"][2]
+			release.Assets = release.Assets[:1]
+		})
+		w.failsWith("OpenSSL 3.5.11 has no source file")
+		w.expectClosed("OpenSSL 3.5.11 replaces 3.5.10, and it has no source file")
+	})
 	t.Run("pinned version is missing", func(t *testing.T) {
 		w := newWorld(t)
 		w.changeGitHub(func(state *gitHub) { state.Releases = nil })

@@ -46,14 +46,19 @@ int main(int argc, char **argv) {
     return 1;
   }
   void *(*connect)(const char *) = find(libpq, "PQconnectdb");
+  int (*status)(void *) = find(libpq, "PQstatus");
   const char *(*attribute)(void *, const char *) = find(libpq, "PQsslAttribute");
   const char *(*error)(void *) = find(libpq, "PQerrorMessage");
   void (*finish)(void *) = find(libpq, "PQfinish");
 
   void *server = connect(argv[2]);
+  if (status(server) != 0) {
+    fprintf(stderr, "no connection: %s\n", error(server));
+    return 1;
+  }
   const char *protocol = attribute(server, "protocol");
   if (protocol == NULL || strcmp(protocol, "TLSv1.3") != 0) {
-    fprintf(stderr, "no TLS connection: %s\n", error(server));
+    fputs("the connection does not use TLS 1.3\n", stderr);
     return 1;
   }
   finish(server);

@@ -50,6 +50,12 @@ test_versions_new_major() {
   fails "BUILD of a new version is 1" "$scripts/check-versions.sh" HEAD
 }
 
+test_versions_unknown_base() {
+  pin 19 19.9 1
+  commit
+  fails "there is no commit" "$scripts/check-versions.sh" "$(printf '0%.0s' {1..40})"
+}
+
 test_versions_libraries_format() {
   pin 19 19.1 1
   libraries 1.4-beta
