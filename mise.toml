@@ -22,6 +22,10 @@ zizmor = "1"
 description = "Install the tools and the Git hooks"
 run = ["mise install", "lefthook install"]
 
+[tasks."setup:signing"]
+description = "Copy the values for signing from the 1Password item $SIGNING_ITEM to GitHub, and allow main and the given branches to use them"
+run = "scripts/set-up-signing.sh"
+
 [tasks.build]
 description = "Build the archive of a major version for the system of this machine"
 usage = 'arg "[major]" default="19"'

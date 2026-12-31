@@ -59,8 +59,9 @@ gh workflow run release.yml --ref my-branch
 ```
 
 To also try the signing, add `--field sign=true`. The
-[environment](#signing-for-macos) must allow the branch for this, so add the branch
-there, and remove it after the run.
+[environment](#signing-for-macos) must allow the branch for this, so allow it with
+`mise run setup:signing my-branch`, and run `mise run setup:signing` afterwards to
+remove it.
 
 ## Repair a failed release
 
@@ -186,8 +187,27 @@ It has these values. Do not set them for the whole repository:
 | `NOTARY_ISSUER_ID`           | Variable | The issuer ID, which App Store Connect shows above the keys                                     |
 | `APPLE_TEAM_ID`              | Variable | The ID of the team, ten characters. The certificate must belong to it                           |
 
-`base64 -i certificate.p12 | gh secret set MACOS_CERTIFICATE --env macos-signing`
-sets the first one.
+`mise run setup:signing` creates or updates all of this from an item in 1Password.
+It needs [1Password CLI](https://www.1password.dev/cli/get-started), and `gh` with
+an account that manages the repository. `SIGNING_ITEM` has the reference of the
+item:
+
+```bash
+SIGNING_ITEM="op://vault/item" mise run setup:signing
+```
+
+Then only `main` may use the environment. Branches after the command may use it
+too, until the next run without them. The item has these fields and files, in any
+section:
+
+| Field or file                  | Value                        |
+| ------------------------------ | ---------------------------- |
+| `developer-id-application.p12` | `MACOS_CERTIFICATE`          |
+| `p12-password`                 | `MACOS_CERTIFICATE_PASSWORD` |
+| `notary-key.p8`                | `NOTARY_KEY`                 |
+| `notary-key-id`                | `NOTARY_KEY_ID`              |
+| `notary-issuer-id`             | `NOTARY_ISSUER_ID`           |
+| `team-id`                      | `APPLE_TEAM_ID`              |
 
 A reusable workflow gets a secret of an environment only if every caller names it.
 So a new secret must be in [release.yml](../.github/workflows/release.yml) and in

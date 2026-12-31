@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A fake gh for the tests. $FAKE_GITHUB has its state: state.json with the
-# releases and tags, and log with the requests. main is the one of the local
-# repository. FAKE_FAULT names a fault to simulate, and
+# releases, tags, and environment, and log with the requests. main is the one of
+# the local repository. FAKE_FAULT names a fault to simulate, and
 # FAKE_UNAVAILABLE a request that fails.
 # shellcheck disable=SC2016 # The variables belong to jq.
 
@@ -56,6 +56,13 @@ if [[ "$1 $2" == "release upload" ]]; then
 	if [[ "${FAKE_FAULT:-}" == main-moves ]]; then
 		git commit --quiet --allow-empty --message "another change"
 	fi
+	exit
+fi
+if [[ "$1 $2" == "secret set" || "$1 $2" == "variable set" ]]; then
+	[[ "${*:4}" == "--env macos-signing --repo $GITHUB_REPOSITORY" ]]
+	# The real one removes line breaks at the end too.
+	change --arg kind "$1" --arg name "$3" --arg value "$(cat)" \
+		'.environment[$kind][$name] = $value'
 	exit
 fi
 [[ "$1" == api ]]
@@ -130,6 +137,23 @@ case "$method $route" in
 "DELETE releases/assets/"*)
 	change --argjson id "${route##*/}" \
 		'.releases[].assets |= map(select(.id != $id))'
+	exit
+	;;
+"PUT environments/macos-signing")
+	change --argjson input "$input" '.environment.settings = $input'
+	exit
+	;;
+"GET environments/macos-signing/deployment-branch-policies?per_page=100")
+	result="$(jq '{branch_policies: (.environment.policies // [])}' "$state")"
+	;;
+"POST environments/macos-signing/deployment-branch-policies")
+	change --argjson input "$input" '.next += 1
+    | .environment.policies += [$input + {id: .next}]'
+	exit
+	;;
+"DELETE environments/macos-signing/deployment-branch-policies/"*)
+	change --argjson id "${route##*/}" \
+		'.environment.policies |= map(select(.id != $id))'
 	exit
 	;;
 *)
