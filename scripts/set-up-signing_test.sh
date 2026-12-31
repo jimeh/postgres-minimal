@@ -75,7 +75,7 @@ test_signing_changes_nothing_with_a_wrong_item() {
     fails "GitHub did not change" set_up
     mv saved "$name"
   done
-  fails "SIGNING_ITEM must have" "$scripts/set-up-signing.sh"
+  SIGNING_ITEM="" fails "SIGNING_ITEM must have" "$scripts/set-up-signing.sh"
   SIGNING_ITEM="op://some vault/other" fails \
     "cannot find the item other in the vault some vault" \
     "$scripts/set-up-signing.sh"
