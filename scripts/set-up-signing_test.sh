@@ -3,7 +3,7 @@
 
 # set_up [BRANCH...] runs the script with a complete item.
 set_up() {
-  SIGNING_ITEM=op://vault/item "$scripts/set-up-signing.sh" "$@"
+  SIGNING_ITEM="op://some vault/owner/name signing" "$scripts/set-up-signing.sh" "$@"
 }
 
 item() {
@@ -76,7 +76,8 @@ test_signing_changes_nothing_with_a_wrong_item() {
     mv saved "$name"
   done
   fails "SIGNING_ITEM must have" "$scripts/set-up-signing.sh"
-  SIGNING_ITEM=op://vault/item/team-id fails "SIGNING_ITEM must have" \
+  SIGNING_ITEM="op://some vault/other" fails \
+    "cannot find the item other in the vault some vault" \
     "$scripts/set-up-signing.sh"
   fails "not a branch: release/*" set_up 'release/*'
   equal "$(cat "$FAKE_GITHUB/log" 2>/dev/null || true)" ""

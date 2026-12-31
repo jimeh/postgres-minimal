@@ -12,12 +12,13 @@ for branch in "$@"; do
     exit 2
   fi
 done
-item="${SIGNING_ITEM:-}"
-if [[ ! "$item" =~ ^op://[^/?]+/[^/?]+$ ]]; then
+if [[ ! "${SIGNING_ITEM:-}" =~ ^op://([^/]+)/(.+)$ ]]; then
   echo "SIGNING_ITEM must have the reference of an item in 1Password, such as" \
-    "op://vault/item, without a section or field" >&2
+    "op://vault/item" >&2
   exit 2
 fi
+vault="${BASH_REMATCH[1]}"
+title="${BASH_REMATCH[2]}"
 
 fail() {
   echo "$*. GitHub did not change" >&2
@@ -26,6 +27,12 @@ fail() {
 
 # Reads everything first, so that a wrong item changes nothing on GitHub. No
 # value may be in an argument or in the output, because others can see these.
+
+# op read does not accept names with a slash and some other characters, but
+# always accepts IDs.
+item="$(op item get "$title" --vault "$vault" --format json |
+  jq --raw-output '"op://\(.vault.id)/\(.id)"')" ||
+  fail "cannot find the item $title in the vault $vault"
 field() {
   op read --no-newline "$item/$1" || fail "cannot read $1 of the item"
 }

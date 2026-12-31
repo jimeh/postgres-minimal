@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
-# A fake op for the tests. The directory item has the fields of op://vault/item.
+# A fake op for the tests. The directory item has the fields of the only item.
 
 set -euo pipefail
 
-[[ "$1 $2" == "read --no-newline" ]]
-cat "item/${3#op://vault/item/}"
+case "$*" in
+"item get owner/name signing --vault some vault --format json")
+	echo '{"id": "item-id", "vault": {"id": "vault-id"}}'
+	;;
+"read --no-newline op://vault-id/item-id/"*) cat "item/${3##*/}" ;;
+*)
+	echo "not found: $*" >&2
+	exit 1
+	;;
+esac

@@ -189,8 +189,8 @@ It has these values. Do not set them for the whole repository:
 
 `mise run setup:signing` creates or updates all of this from an item in 1Password.
 It needs [1Password CLI](https://www.1password.dev/cli/get-started), and `gh` with
-an account that manages the repository. `SIGNING_ITEM` has the reference of the
-item:
+an account that manages the repository. `SIGNING_ITEM` has the names or IDs of the
+vault and the item:
 
 ```bash
 SIGNING_ITEM="op://vault/item" mise run setup:signing
