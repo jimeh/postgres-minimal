@@ -118,8 +118,10 @@ fi
 notes="PostgreSQL $version, build $build. PostgreSQL describes the changes in \
 its [release notes](https://www.postgresql.org/docs/release/$version/).
 
-The archives need Linux on x64 or arm64 with glibc 2.28 or newer, and nothing \
-else."
+The archives for Linux need glibc 2.28 or newer, and the ones for macOS need \
+macOS 11 or newer. They need nothing else, and exist for x64 and arm64. The \
+tests run on macOS 15 and newer, so macOS 11 to 14 should work, but are \
+untested."
 if [[ -n "$previous" ]]; then
   generated="$(jq --null-input --arg tag "$tag" --arg commit "$commit" \
     --arg previous "$previous" '{

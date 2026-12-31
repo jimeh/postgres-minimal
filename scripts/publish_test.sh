@@ -11,13 +11,19 @@ release() {
   mv state.new "$FAKE_GITHUB/state.json"
 }
 
-# publish TAG publishes three files from a commit that pins the version.
+# The names of the files in a release, sorted.
+published="SHA256SUMS linux-arm64.tar.gz linux-x64.tar.gz macos-arm64.tar.gz"
+published+=" macos-x64.tar.gz"
+
+# publish TAG publishes five files from a commit that pins the version.
 publish() {
   local major="${1%%.*}"
   pin "$major" "${1%-*}" "${1#*-}"
   mkdir -p files
-  echo x64 >files/x64.tar.gz
-  echo arm64 >files/arm64.tar.gz
+  local target
+  for target in linux-arm64 linux-x64 macos-arm64 macos-x64; do
+    echo "$target" >"files/$target.tar.gz"
+  done
   (cd files && sha256sum -- *.tar.gz >SHA256SUMS)
   git add versions
   git commit --quiet --allow-empty --message change
@@ -37,10 +43,12 @@ test_publish_first_release() {
   publish 19.0-1
   equal "$(state '.releases[] | [.tag_name, .name, .draft, .immutable,
     .make_latest, (.assets | map(.name) | sort | join(" "))] | @csv')" \
-    '"19.0-1","19.0-1",false,true,"true","SHA256SUMS arm64.tar.gz x64.tar.gz"'
+    "\"19.0-1\",\"19.0-1\",false,true,\"true\",\"$published\""
   equal "$(state '.tags["19.0-1"]')" "$(git rev-parse HEAD)"
   equal "$(state '.releases[0].body | contains("docs/release/19.0/")')" true
   equal "$(state '.releases[0].body | contains("Changes since")')" false
+  equal "$(state '.releases[0].body | contains("glibc 2.28 or newer")
+    and contains("macOS 11 or newer")')" true
 }
 
 test_publish_wrong_arguments() {
@@ -82,9 +90,9 @@ test_publish_incomplete_files() {
   touch files/other
   fails "exactly the files of SHA256SUMS" "${again[@]}"
   rm files/other
-  echo changed >files/x64.tar.gz
+  echo changed >files/macos-x64.tar.gz
   fails "exactly the files of SHA256SUMS" "${again[@]}"
-  rm files/x64.tar.gz
+  rm files/macos-x64.tar.gz
   fails "exactly the files of SHA256SUMS" "${again[@]}"
   equal "$(writes)" 0
 }
@@ -152,7 +160,7 @@ test_publish_uses_draft() {
   publish 19.0-1
   equal "$(state '.releases | length')" 1
   equal "$(state '.releases[0].assets | map(.name) | sort | join(" ")')" \
-    "SHA256SUMS arm64.tar.gz x64.tar.gz"
+    "$published"
   equal "$(state '.releases[0].target_commitish')" "$(git rev-parse HEAD)"
 }
 

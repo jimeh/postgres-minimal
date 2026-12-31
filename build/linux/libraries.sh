@@ -7,19 +7,12 @@ jobs="$1"
 prefix=/build/libraries
 mkdir -p "$prefix/lib" "$prefix/include" "$prefix/licenses"
 
-while read -r name _ tag _; do
-  mkdir -p "/build/$name"
-  tar -xf "/sources/$name-${tag##*[v-]}.tar.gz" -C "/build/$name" \
-    --strip-components 1
-done </repo/build/libraries
+repo=/repo
+# shellcheck source=build/package.sh
+source "$repo/build/package.sh"
 
-# Shows the output of a command only if it fails.
-quietly() {
-  if ! "$@" >/tmp/output 2>&1; then
-    cat /tmp/output >&2
-    return 1
-  fi
-}
+unpack_libraries /sources /build
+copy_licenses /build "$prefix/licenses"
 
 flags='-O2 -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=2'
 
@@ -30,25 +23,16 @@ CFLAGS="$flags" quietly ./configure --static --prefix="$prefix"
 quietly make --jobs "$jobs" libz.a
 cp libz.a "$prefix/lib/"
 cp zlib.h zconf.h "$prefix/include/"
-cp LICENSE "$prefix/licenses/zlib"
 
 cd /build/lz4
 quietly make --jobs "$jobs" -C lib CFLAGS="$flags" liblz4.a
 cp lib/liblz4.a "$prefix/lib/"
 cp lib/lz4.h lib/lz4hc.h lib/lz4frame.h "$prefix/include/"
-# LICENSE is not about xxHash, which has its terms in its first comment.
-{
-  cat lib/LICENSE
-  printf '\nlz4 contains xxHash:\n\n'
-  sed '/\*\//q' lib/xxhash.c
-} >"$prefix/licenses/lz4"
 
 cd /build/zstd
 quietly make --jobs "$jobs" -C lib CFLAGS="$flags" libzstd.a-mt
 cp lib/libzstd.a "$prefix/lib/"
 cp lib/zstd.h lib/zstd_errors.h "$prefix/include/"
-# LICENSE is the BSD license. COPYING has the GPL, the other choice.
-cp LICENSE "$prefix/licenses/zstd"
 
 # The server and sslinfo must use the same OpenSSL, so they need the shared
 # libraries. The static ones are for libpq.
@@ -83,4 +67,3 @@ quietly make install_dev DESTDIR=/build/openssl-stage
 cp -P /build/openssl-stage/etc/postgres-minimal/lib/lib* "$prefix/lib/"
 cp -R /build/openssl-stage/etc/postgres-minimal/include/openssl \
   "$prefix/include/"
-cp LICENSE.txt "$prefix/licenses/openssl"

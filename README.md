@@ -2,7 +2,7 @@
 
 # postgres-minimal
 
-**Small, self-contained PostgreSQL servers for Linux.**
+**Small, self-contained PostgreSQL servers for Linux and macOS.**
 
 [![GitHub Release](https://img.shields.io/github/v/release/jimeh/postgres-minimal?logo=github&label=Release)](https://github.com/jimeh/postgres-minimal/releases/latest)
 [![PostgreSQL 19](https://img.shields.io/badge/PostgreSQL-19-4169e1?logo=postgresql&logoColor=white)](#supported-versions)
@@ -13,10 +13,10 @@
 </div>
 
 postgres-minimal compiles PostgreSQL from the official source, and publishes it
-as one archive for each architecture. It runs from any directory:
+as one archive for each system and architecture. It runs from any directory:
 
 ```console
-$ tar -xzf postgresql-19.0-1-linux-x64.tar.gz
+$ tar -xzf postgresql-19.0-2-linux-x64.tar.gz
 $ postgresql/bin/postgres --version
 postgres (PostgreSQL) 19.0
 ```
@@ -33,21 +33,25 @@ bring their own database server, and for tests. To try it,
   `postgres_fdw`, and `pg_stat_statements`.
 - TLS with OpenSSL, and compression with lz4, zstd, and zlib.
 
-An archive has about 16 MB and unpacks to about 42 MB. It has all
-libraries that it needs, except glibc. ICU, JIT compilation, and languages such as
+An archive has 14 to 16 MB and unpacks to about 40 MB. It has all libraries that it
+needs, except those of the system. ICU, JIT compilation, and languages such as
 Python are left out. [Contents of the archives](docs/contents.md) has the full
 list and the reasons.
 
 ## Requirements
 
-Linux on x64 or arm64 with glibc 2.28 or newer, such as Debian 10, Ubuntu 20.04,
-RHEL 8, or any later version. Alpine and other systems with musl do not work.
+- **Linux** on x64 or arm64 with glibc 2.28 or newer, such as Debian 10, Ubuntu
+  20.04, RHEL 8, or any later version. Alpine and other systems with musl do not
+  work.
+- **macOS** 11 or newer, on Apple silicon (arm64) or Intel (x64). Every archive is
+  tested on macOS 15 and on the newest macOS for its architecture. macOS 11 to 14
+  should work, but they are untested.
 
 ## Supported versions
 
-| PostgreSQL | Archives                                                    |
-| ---------- | ----------------------------------------------------------- |
-| 19         | `postgresql-19.<minor>-<build>-linux-<x64 or arm64>.tar.gz` |
+| PostgreSQL | Archives                                                               |
+| ---------- | ---------------------------------------------------------------------- |
+| 19         | `postgresql-19.<minor>-<build>-<linux or macos>-<x64 or arm64>.tar.gz` |
 
 A release has one PostgreSQL version and one build of it: `19.0-1` is the first
 build of PostgreSQL 19.0. New minor versions usually follow some days after
@@ -57,16 +61,18 @@ PostgreSQL publishes them. A fix in one of the libraries gives a new build, such
 ## Download
 
 Choose a version from the
-[releases](https://github.com/jimeh/postgres-minimal/releases). For arm64, replace
-`x64`:
+[releases](https://github.com/jimeh/postgres-minimal/releases). For another system
+or architecture, replace `linux-x64`:
 
 ```bash
-release=19.0-1
+release=19.0-2
 archive="postgresql-$release-linux-x64.tar.gz"
 url="https://github.com/jimeh/postgres-minimal/releases/download/$release"
 curl --fail --location --remote-name-all "$url/$archive" "$url/SHA256SUMS"
 sha256sum --check --ignore-missing SHA256SUMS
 ```
+
+On macOS, the last command is `shasum -a 256 --check --ignore-missing SHA256SUMS`.
 
 `SHA256SUMS` finds a broken download. To prove that this repository published the
 file, and that its release workflow built it, use the
@@ -83,6 +89,11 @@ Then unpack it. All files are in the directory `postgresql`:
 ```bash
 tar -xzf "$archive"
 ```
+
+The programs for macOS are signed and notarized by Apple. After a download with a
+browser, macOS asks Apple about a program when it starts for the first time, and
+that needs the internet. [Signatures](docs/contents.md#signatures-on-macos) has the
+details.
 
 ## Start a server
 
@@ -118,12 +129,19 @@ the system, and that breaks indexes.
 
 ## Build it yourself
 
-This needs Docker, Bash, and curl. The archive is for the architecture of the
-machine:
+The archive is for the architecture of the machine. For Linux, this needs Docker,
+Bash, and curl:
 
 ```bash
 build/linux/build.sh 19
 build/linux/test.sh 19
+```
+
+For macOS, it needs Xcode or its command line tools, and nothing else:
+
+```bash
+build/macos/build.sh 19
+build/macos/test.sh 19
 ```
 
 The result is in `dist/`. `BUILD_JOBS=2` limits the build to two processors.

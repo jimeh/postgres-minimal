@@ -6,6 +6,9 @@ set -euo pipefail
 version="$1"
 jobs="$2"
 umask 022
+repo=/repo
+# shellcheck source=build/package.sh
+source "$repo/build/package.sh"
 
 echo "Toolchain:"
 rpm -q gcc-toolset-14-gcc gcc-toolset-14-binutils glibc-devel make bison flex \
@@ -63,9 +66,7 @@ for extension in "${extensions[@]}"; do
 done
 
 installed="$stage/opt/postgresql"
-for program in initdb pg_amcheck pg_basebackup pg_checksums pg_combinebackup \
-  pg_controldata pg_ctl pg_dump pg_dumpall pg_receivewal pg_resetwal pg_restore \
-  pg_rewind pg_upgrade pg_verifybackup pg_waldump postgres psql vacuumdb; do
+for program in "${programs[@]}"; do
   cp "$installed/bin/$program" "$package/bin/"
 done
 # The rest of lib is for compiling other programs, and the libraries of ecpg.
@@ -80,58 +81,7 @@ done
 cp -R "$installed/share" "$package/"
 rm -r "$package/share/doc"
 cp COPYRIGHT "$package/"
-
-# Prints the comments of a source file that state a copyright or a license.
-# Comments without code between them belong together.
-notice() {
-  awk '
-    function flush() {
-      if (tolower(text) ~ /copyright|public domain|licen[sc]e/) {
-        printf "%s", text
-        found = 1
-      }
-      text = ""
-    }
-    !inside && /^[ \t]*\/\*/ { inside = 1 }
-    inside || /^[ \t]*$/ { text = text $0 "\n" }
-    !inside && !/^[ \t]*$/ { flush() }
-    /\*\// { inside = 0 }
-    END { flush(); exit !found }
-  ' "$1"
-}
-
-{
-  echo "PostgreSQL contains the following code and data with terms of their own."
-  while read -r file; do
-    printf '\n==== %s ====\n\n' "$file"
-    if [[ "$file" == */COPYRIGHT ]]; then
-      cat "$file"
-    elif ! notice "$file"; then
-      echo "$file has no notice, see build/notices" >&2
-      exit 1
-    fi
-  done </repo/build/notices
-  printf '\n==== %s ====\n\n' \
-    "Snowball stemmers and stop words (src/backend/snowball)"
-  cat /repo/build/licenses/snowball.txt
-  printf '\n==== %s ====\n\n' \
-    "Data of the Unicode character database, its mapping tables, and CLDR"
-  cat /repo/build/licenses/unicode.txt
-
-  printf '\n%s\n' "The archive also contains these libraries. OpenSSL is in \
-lib/ and inside libpq, and the others are parts of the programs and of pgcrypto."
-  while read -r name _ tag _; do
-    printf '\n==== %s %s ====\n\n' "$name" "${tag##*[v-]}"
-    if [[ "$name" == openssl ]]; then
-      printf '%s\n\n' "This build changes the names of the libraries, and the \
-paths where they look for certificates."
-    elif [[ "$name" == zstd ]]; then
-      printf '%s\n\n' "Zstandard has a choice between the BSD license and the \
-GPL. It is used here under the BSD license:"
-    fi
-    cat "$libraries/licenses/$name"
-  done </repo/build/libraries
-} >"$package/THIRD-PARTY-NOTICES"
+notices "$libraries/licenses" >"$package/THIRD-PARTY-NOTICES"
 
 tar --create --sort=name --owner=0 --group=0 --numeric-owner \
   --mtime="@$(stat --format=%Y configure)" \

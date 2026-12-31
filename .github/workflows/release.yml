@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign and notarize the archives for macOS, also on another branch than main
+        type: boolean
+        default: false
 
 # A waiting run can be replaced by a newer one, which then does its work too.
 concurrency:
@@ -54,3 +59,10 @@ jobs:
     uses: $/.github/workflows/release-version.yml
     with:
       major: ${{ matrix.major }}
+      sign: ${{ github.ref == 'refs/heads/main' || inputs.sign == true }}
+    # They come from the environment macos-signing, and are empty here. Without
+    # these lines, they would also be empty in the job that has the environment.
+    secrets:
+      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      NOTARY_KEY: ${{ secrets.NOTARY_KEY }}

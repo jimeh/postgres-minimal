@@ -140,14 +140,29 @@ test_plan_fails_without_github() {
   fails "" "$scripts/release-plan.sh"
 }
 
+# archives TARGET... makes the archives of 19.0-1 for these targets.
+archives() {
+  mkdir -p files
+  local target
+  for target in "$@"; do
+    touch "files/postgresql-19.0-1-$target.tar.gz"
+  done
+}
+
 test_assemble() {
   pin 19 19.0 1
-  mkdir files
-  touch files/postgresql-19.0-1-linux-x64.tar.gz
-  fails "expected:" "$scripts/assemble.sh" 19 files
-  touch files/postgresql-19.0-1-linux-arm64.tar.gz
+  archives linux-x64 linux-arm64 macos-x64 macos-arm64
   "$scripts/assemble.sh" 19 files
   (cd files && sha256sum --check SHA256SUMS)
-  equal "$(wc -l <files/SHA256SUMS)" 2
+  equal "$(wc -l <files/SHA256SUMS)" 4
+  fails "expected:" "$scripts/assemble.sh" 19 files
+}
+
+test_assemble_missing_archive() {
+  pin 19 19.0 1
+  archives linux-x64 linux-arm64 macos-x64
+  fails "expected:" "$scripts/assemble.sh" 19 files
+  rm files/postgresql-19.0-1-linux-x64.tar.gz
+  archives macos-arm64
   fails "expected:" "$scripts/assemble.sh" 19 files
 }
