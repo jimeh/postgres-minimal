@@ -34,7 +34,7 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           add_shims_to_path: false
-          version: 2026.12.15
+          version: 2026.12.18
           cache_save: ${{ github.event_name != 'pull_request' }}
       - run: mise run check
       # Also after a merge, because two pull requests can raise BUILD to the same
