@@ -43,7 +43,7 @@ jobs:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
         with:
           configurationFile: .github/renovate.config.js
-          renovate-version: 45.49.9
+          renovate-version: 45.52.1
           token: ${{ steps.app-token.outputs.token }}
       # Renovate only warns about other failures, for example of "mise lock".
       # These are the two statuses of a repository that it works on.
